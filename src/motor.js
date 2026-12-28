@@ -44,6 +44,24 @@ export async function vehicleData(id,lite=false){
       }
       surface[k*2]=v[k*8+6];surface[k*2+1]=v[k*8+7]
     }
+    // Blend matching split normals only across shallow paint/glass seams.
+    // Keep panel boundaries, sharp creases and wheel facets intact.
+    const seams=new Map()
+    for(let i=0;i<n;i++){
+      const m=surface[2*i]
+      if(m>1)continue
+      const a=i*8,j=i*3
+      const key=((v[a]*65536+v[a+1])*65536+v[a+2])*2+m
+      const k=seams.get(key)
+      if(k===undefined){seams.set(key,j);continue}
+      const dot=normal[j]*normal[k]+normal[j+1]*normal[k+1]+normal[j+2]*normal[k+2]
+      if(dot<.966*32767*32767)continue
+      const x=normal[j]+normal[k],y=normal[j+1]+normal[k+1],z=normal[j+2]+normal[k+2]
+      const scale=32767/Math.hypot(x,y,z)
+      normal[j]=normal[k]=Math.round(x*scale)
+      normal[j+1]=normal[k+1]=Math.round(y*scale)
+      normal[j+2]=normal[k+2]=Math.round(z*scale)
+    }
     g.setAttribute('position',new T.BufferAttribute(pos,3))
     g.setAttribute('normal',new T.BufferAttribute(normal,3,true))
     g.setAttribute('finish',new T.BufferAttribute(surface,2))
@@ -66,7 +84,7 @@ ${rollingVertex}
 void main(){
   vLocal=position;
   vFace=normal;
-  vNormal=mat3(modelMatrix)*normal;
+  vNormal=normalize(mat3(modelMatrix)*normal);
   vWorld=(modelMatrix*vec4(position,1.)).xyz;
   wheelFrame(vWorld);
   vFinish=finish*vec2(1.,1./255.);
@@ -78,6 +96,15 @@ uniform vec3 paintRGB,tunnelHue;
 uniform float odometer,damp,rain;
 uniform sampler2D beads;
 uniform samplerCube probe;
+uniform sampler2D skyProbe;
+uniform vec3 skyAtlas;
+#define ENVMAP_TYPE_CUBE_UV
+#define CUBEUV_TEXEL_WIDTH skyAtlas.x
+#define CUBEUV_TEXEL_HEIGHT skyAtlas.y
+#define CUBEUV_MAX_MIP skyAtlas.z
+${T.ShaderChunk.cube_uv_reflection_fragment}
+
+uniform float envIntensity;
 uniform float brake, lamps, interiorShade, reverse;
 #ifdef LITE
 uniform vec4 mirrorLamps;
@@ -152,6 +179,7 @@ void main(){
   float sparkle=0.,drip=0.,film=0.,streak=0.;
   float varnish=float(m==0);
   float glass=float(m==1);
+  vec3 surfaceNormal=N;
   vec3 microN=N;
 #ifdef LITE
   // The main pass can resolve droplets on a car one lane away. Read
@@ -215,7 +243,7 @@ void main(){
 #endif
   float nv=sat(dot(N,V)),nl=max(0.,dot(N,sun));
   float f=pow5(1.-nv);
-  vec3 R=reflect(-V,N);
+  vec3 R=reflect(-V,(m==0||m==1)?surfaceNormal:N);
   float blur=m==6||m==3||m>=18?3.5:m==15?1.64:m==0?.07+3.26*satin:0.;
 #ifndef LITE
   if(vWheel.x>=0.&&metal>.5){
@@ -240,12 +268,24 @@ void main(){
 #else
   vec3 ref=R;
 #endif
-  vec3 env=textureCube(probe,ref,blur).rgb;
+  // Filter the base and clearcoat separately. Droplets affect the small
+  // highlights, never the entire roof reflection.
+  float clearcoat=varnish;
+  float roughness=m==1?.04:m==0?.22+.06*satin:.46;
+  float metalness=m==0?.65:m==1?.10:0.;
+  float coatRoughness=.085+.035*satin;
+  vec3 liveEnv=textureLod(probe,ref,max(roughness*3.,blur)).rgb;
+  vec3 skyCrisp=liveEnv;
+  if(skyAtlas.z>0.&&m<=1)skyCrisp=textureCubeUV(skyProbe,ref,roughness).rgb;
+  vec3 env=mix(liveEnv,skyCrisp,m==0?.56:.68);
+  env*=mix(vec3(1.),base,metalness*.38);
+  float envGain=envIntensity*(m==0?1.10:m==1?1.34:1.0)*(1.-under*.82);
+  env*=envGain;
   float envY=dot(env,vec3(.317,.569,.114));
   // Clearcoat reflects light independently from the coloured layer below it.
   float spec=.041+.20*clear+.508*metal;
-  if(m==0)spec=.306+.057*damp-.158*satin+.031*nacre;
-  if(m==1)spec=.591;
+  if(m==0)spec=.318+.057*damp-.158*satin+.031*nacre;
+  if(m==1)spec=.62;
 #ifndef LITE
   // Only the four bonded window groups. The headlight lenses and
   // reversing camera use the same material tag beyond these limits.
@@ -256,22 +296,29 @@ void main(){
     // changes specular normals while its tint stays with the pane.
     float door=step(cabinRail.x-.102,abs(vLocal.x)+cabinRail.y*(vLocal.y-1.));
     float rear=(1.-door)*step(.30,vLocal.z);
-    transmission=.735-.102*door-.082*rear;
-    spec=.151+.026*damp+.052*door+.015*rear;
+    transmission=.72-.10*door-.08*rear;
+    spec=.34+.03*damp+.06*door+.025*rear;
   }
 #endif
   if(m==5)spec=.836;
-  if(m==7)spec=.176;
+  if(m==7)spec=.21;
   float coat=mix(spec,1.-matte*.79,f);
   vec3 ambient=ambientLight(N,P)*(1.-.081*forest);
   float ndh=sat(dot(N,H));
   vec3 lit=base*(ambient+keyLight*nl*shade);
   if(m==0)lit*=.673+.246*nv+.148*nl;
   vec3 reflection=max(vec3(.0),(env-.227)*1.266+.217)*(1.09+.227*f);
+  // Sharp clearcoat sun/sky lobe (clearcoat 1.0, roughness ~0.06-0.12).
+  if(clearcoat>0.&&skyAtlas.z>0.){
+    vec3 glint=textureCubeUV(skyProbe,R,coatRoughness).rgb;
+    reflection+=glint*clearcoat*(.14+.36*f)*(1.-under*.85);
+  }
+  vec3 tunnelTint=mix(vec3(1.),tunnelHue,under*.72);
+  reflection*=tunnelTint;
   vec3 color=lit*(1.-.59*coat)+reflection*coat;
 #ifndef LITE
   if(windowPane)color=mix(cabinView(vLocal,V,reflection,shade)*transmission,
-                          reflection*vec3(.923,.968,1.),coat);
+                          reflection*vec3(.92,.97,1.03),coat);
 #endif
   color+=sparkle;
   // A highlight narrower than one pixel can flash between the two
@@ -302,7 +349,10 @@ void main(){
     float t=odometer+dot(spot-playerPos,playerDir);
     float edge=abs(mod(t,8.)-4.);
     float soft=exp(-abs(x-2.42)*2.454-max(0.,edge-1.)*1.477);
-    color+=shine*soft*coat*smoothstep(.11,.384,R.y)*1.61;
+    color+=shine*soft*coat*smoothstep(.11,.384,R.y)*2.35;
+    // Second crisp reflection streak from the twin overhead lamp.
+    float soft2=exp(-abs(x-1.38)*4.4-max(0.,edge-.62)*2.2);
+    color+=shine*soft2*coat*smoothstep(.08,.3,R.y)*1.15;
   }
 #ifndef LITE
   vec3 wet=textureLod(probe,reflect(-V,microN),.87).rgb;

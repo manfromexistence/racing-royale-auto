@@ -369,6 +369,39 @@ export class AudioDirector{
     g.cancelScheduledValues(t)
     move(g,1,t,.096)
   }
+  // Crisp metallic crash/crunch burst for rival takedowns. Uses the same
+  // sfx bus and volume prefs as the rest of the car audio.
+  takedown(){
+    const ac=this.ac
+    if(!ac||this.asleep||this.pause||this.prefs.muted||!this.prefs.sfx||ac.state!=='running')return
+    const now=ac.currentTime
+    let noise=this._takedownNoise
+    if(!noise){
+      const len=Math.floor(ac.sampleRate*.42)
+      noise=this._takedownNoise=ac.createBuffer(1,len,ac.sampleRate)
+      const d=noise.getChannelData(0)
+      let seed=0x1234567
+      for(let i=0;i<len;i++){
+        seed=(seed*1664525+1013904223)>>>0
+        d[i]=((seed/4294967296)*2-1)*Math.exp(-i/len*3.1)
+      }
+    }
+    const out=this.fx||ac.destination
+    const src=ac.createBufferSource();src.buffer=noise
+    const crunch=ac.createBiquadFilter();crunch.type='bandpass';crunch.frequency.value=1450;crunch.Q.value=.72
+    const cg=ac.createGain();cg.gain.setValueAtTime(.58,now);cg.gain.exponentialRampToValueAtTime(.0001,now+.42)
+    src.connect(crunch).connect(cg).connect(out)
+    src.start(now);src.stop(now+.45)
+    // Metallic body clang + low sub thump.
+    const clang=ac.createOscillator();clang.type='triangle'
+    clang.frequency.setValueAtTime(427,now);clang.frequency.exponentialRampToValueAtTime(122,now+.30)
+    const mg=ac.createGain();mg.gain.setValueAtTime(.42,now);mg.gain.exponentialRampToValueAtTime(.0001,now+.34)
+    clang.connect(mg).connect(out);clang.start(now);clang.stop(now+.36)
+    const thump=ac.createOscillator();thump.type='sine'
+    thump.frequency.setValueAtTime(78,now);thump.frequency.exponentialRampToValueAtTime(38,now+.16)
+    const tg=ac.createGain();tg.gain.setValueAtTime(.48,now);tg.gain.exponentialRampToValueAtTime(.0001,now+.20)
+    thump.connect(tg).connect(out);thump.start(now);thump.stop(now+.22)
+  }
   update(s){
     if(this.asleep||this.pause)return
     const state=this.sonic

@@ -43,6 +43,9 @@ export interface LeaderboardEntry {
   intervalBelowSec?: number;
   isPlayer?: boolean;
   carColor?: string;
+  /** Bot wrecked/DNF status shown greyed at the bottom of the tower */
+  wrecked?: boolean;
+  status?: string;
 }
 
 export interface TrackPoint {
@@ -91,6 +94,8 @@ export interface TelemetryData {
   remaining?: number;
   steering?: number;
   suggestedGear?: number;
+  takedowns?: number;
+  takedownName?: string;
   gear: number | 'R' | 'N';
   transmission: TransmissionMode;
   /** 0..1 */

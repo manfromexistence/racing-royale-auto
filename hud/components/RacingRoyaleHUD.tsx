@@ -81,6 +81,7 @@ export function RacingRoyaleHUD({
     fullTrackPath: null,
     fullTrackRivals: null,
     finishFlag:null, steeringDot:null, progressLabel:null,
+    takedownBanner:null, takedownName:null, takedownCounter:null,
     fullTrackPlayer: null,
     windArrow: null,
     windSpeedValue: null,
@@ -415,6 +416,25 @@ export function RacingRoyaleHUD({
           className="absolute inset-x-0 bottom-0 h-[155px] hud-bottom-scrim pointer-events-none"
           aria-hidden="true"
         />
+
+        {/* Takedown banner + running counter (zero-re-render refs) */}
+        <div
+          ref={(el) => { refs.current.takedownBanner = el; }}
+          data-testid="hud-takedown-banner"
+          className="takedown-banner"
+          hidden
+        >
+          <span className="takedown-kicker">TAKEDOWN</span>
+          <span ref={(el) => { refs.current.takedownName = el; }} className="takedown-name" />
+        </div>
+        <div
+          ref={(el) => { refs.current.takedownCounter = el; }}
+          data-testid="hud-takedowns"
+          className="takedown-counter"
+          hidden
+        >
+          TAKEDOWNS: 0
+        </div>
 
         {/* ============================================================
             1. TOP-LEFT: Position & Lap Counter
@@ -836,7 +856,7 @@ export function RacingRoyaleHUD({
             ref={(el) => {
               refs.current.tachHousing = el;
             }}
-            className="relative flex flex-col items-center w-[288px] sm:w-[336px] pb-1 pt-2 px-3"
+            className="relative flex flex-col items-center w-[320px] sm:w-[380px] pb-1 pt-2 px-3"
             aria-label="Tachometer, speed and gear"
           >
             {/* Dark arched instrument housing */}
@@ -847,12 +867,25 @@ export function RacingRoyaleHUD({
 
             {/* Curved Horizontal RPM Bar */}
             <svg
-              viewBox="0 0 320 56"
-              className="relative w-full h-[46px] sm:h-[52px] overflow-visible -mb-2"
+              viewBox="0 0 320 62"
+              className="relative w-full h-[52px] sm:h-[60px] overflow-visible -mb-2"
               aria-hidden="true"
             >
-              <defs><linearGradient id="rr-tach"><stop stopColor="white"/><stop offset=".78" stopColor="white"/><stop offset="1" stopColor="#ff3945"/></linearGradient></defs>
-              <rect className="rr-shift" x="55" y="3" width="210" height="5" rx="2"/>
+              <defs>
+                <linearGradient id="rr-tach" x1="0" x2="1">
+                  <stop stopColor="#f8fafc"/>
+                  <stop offset=".72" stopColor="#ffffff"/>
+                  <stop offset=".9" stopColor="#ff5964"/>
+                  <stop offset="1" stopColor="#ff1f2e"/>
+                </linearGradient>
+                <linearGradient id="rr-shift-grad" x1="0" x2="1">
+                  <stop stopColor="#ff3644"/>
+                  <stop offset=".5" stopColor="#fff1f2"/>
+                  <stop offset="1" stopColor="#ff2635"/>
+                </linearGradient>
+              </defs>
+              {/* Full-width bright shift bar flashes at 92%+ RPM */}
+              <rect className="rr-shift" x="12" y="1" width="296" height="7" rx="2.5" fill="url(#rr-shift-grad)"/>
               {/* Peak shift-flash dot right above the crest */}
               <circle
                 ref={(el) => {
@@ -861,16 +894,16 @@ export function RacingRoyaleHUD({
                 data-rpm-shift-dot="true"
                 cx="160"
                 cy="11"
-                r="3.2"
-                fill="#ef4444"
+                r="3.4"
+                fill="#ff1f2e"
                 style={{ opacity: 0.75 }}
               />
               {/* Background track */}
               <path
                 d={RPM_ARC_PATH}
                 fill="none"
-                stroke="rgba(255,255,255,0.2)"
-                strokeWidth="7.2"
+                stroke="rgba(255,255,255,0.26)"
+                strokeWidth="9.4"
                 strokeLinecap="butt"
               />
               {/* Seamless redline zone guide on the EXACT same curve */}
@@ -881,8 +914,8 @@ export function RacingRoyaleHUD({
                 data-rpm-redline-glow="true"
                 d={RPM_ARC_PATH}
                 fill="none"
-                stroke="rgba(220, 38, 38, 0.58)"
-                strokeWidth="7.2"
+                stroke="#ff2330"
+                strokeWidth="9.4"
                 strokeLinecap="butt"
               />
               {/* Crisp white RPM fill */}
@@ -893,7 +926,7 @@ export function RacingRoyaleHUD({
                 d={RPM_ARC_PATH}
                 fill="none"
                 stroke="url(#rr-tach)"
-                strokeWidth="7.2"
+                strokeWidth="9.4"
                 strokeLinecap="butt"
               />
               {/* Vibrant crimson redline RPM fill */}
@@ -903,13 +936,13 @@ export function RacingRoyaleHUD({
                 }}
                 d={RPM_ARC_PATH}
                 fill="none"
-                stroke="#e11d2a"
-                strokeWidth="7.6"
+                stroke="#ff1f2e"
+                strokeWidth="9.8"
                 strokeLinecap="butt"
               />
               {Array.from({length:41},(_,i)=>{
                 const t=i/40,x=14+292*t,y=48-84*t*(1-t);
-                return <line key={i} x1={x} x2={x} y1={y-4} y2={y+(i%5?0:5)} stroke="#10131a" strokeWidth={i%5?1:1.6}/>
+                return <line key={i} x1={x} x2={x} y1={y-5.6} y2={y+5.6} stroke={i%5===0?'rgba(7,11,17,.92)':'rgba(7,11,17,.68)'} strokeWidth={i%5===0?2.1:1.15}/>
               })}
             </svg>
 

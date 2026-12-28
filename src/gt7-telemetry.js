@@ -94,6 +94,8 @@ function buildLeaderboard(s) {
       }
       item.position=row.place
       item.gapSec=row.gapSec
+      item.wrecked=Boolean(row.wrecked||(row.car&&row.car.wrecked))
+      item.status=item.wrecked?'WRECKED':undefined
       list[i]=item
     }
     return list
@@ -218,6 +220,8 @@ export function buildGt7Telemetry(app) {
     redlineRpm: maxRpm * 0.92,
     gear,
     suggestedGear: race?.suggested || 0,
+    takedowns: s.takedowns || 0,
+    takedownName: s.takedownUntil && s.time < s.takedownUntil ? (s.takedownName || '') : '',
     transmission,
     throttle,
     brake,
@@ -260,7 +264,19 @@ export function syncGt7Hud(app) {
   const api = typeof window !== 'undefined' ? window.RacingRoyaleHUD : null;
   if (!api || typeof api.update !== 'function' || !app?.state) return;
   if (bridge.api !== api) {
-    bridge = { api, imperial: undefined };
+    bridge = { api, imperial: undefined, blocked: null };
+  }
+  // Hide the in-game HUD completely behind Start, Pause/Restart, Menus and
+  // Post-Race Results so menu text never collides with timers or leaderboard.
+  if (typeof document !== 'undefined') {
+    const host = document.getElementById('gt7-hud-root');
+    const blocked = !app.ready || !!app.menu?.page || !!app.flow?.dialog?.open;
+    if (host && bridge.blocked !== blocked) {
+      bridge.blocked = blocked;
+      host.classList.toggle('hud-hidden', blocked);
+      host.style.visibility = blocked ? 'hidden' : 'visible';
+      try { api.setVisible(!blocked); } catch { /* ignore */ }
+    }
   }
   // Follow the game's mph/km/h preference when it changes in Settings. The
   // HUD's own U-key toggle still works freely while the preference is unchanged.

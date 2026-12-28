@@ -50,6 +50,7 @@ import {loadWings} from './wings.js'
 import {setCoat} from './patina.js'
 import {Glance} from './glance.js'
 import {loadStella} from './stella.js'
+import {TakedownFX} from './takedown-fx.js'
 import {loadFunivia} from './funivia.js'
 import {loadBridges} from './bridges.js'
 import {loadBasin} from './basin.js'
@@ -110,6 +111,7 @@ export class Renderer {
     this.camera.layers.enable(5)
     this.camera.layers.enable(6)
     this.camera.layers.enable(7)
+    this.camera.layers.enable(13) // Takedown FX (main view only, not cube/mirror passes)
     if(!this.integrated)this.camera.layers.enable(9) // Opaque foreground depth, main camera only
     this.stage=new T.Group()
     this.scene.add(this.stage)
@@ -135,6 +137,7 @@ export class Renderer {
     this.models=new Map()
     this.position=0
     this.lens=new PhotoLens()
+    this.fxLast=null
   }
   async prepare(index=0,redraw){
     this.handheld=handheld(globalThis.matchMedia?.('(pointer:coarse)').matches,this.canvas.clientWidth,this.canvas.clientHeight)
@@ -223,6 +226,8 @@ export class Renderer {
     this.u.probe.value=this.cubeTarget.texture
     this.cubeCam.layers.enable(1)
     this.cubeCam.layers.enable(3)
+    this.buildEnvironment()
+    this.takedowns=new TakedownFX(this.scene)
     this.data[0]=data
     await this.changeCar(0)
     this.setupPost()
@@ -233,6 +238,53 @@ export class Renderer {
     this.resize()
     this.stream(0,true)
     notify()
+  }
+  buildEnvironment(){
+    // Crisp procedural equirectangular sky + sun + dark ground bounce.
+    const W=512,H=256,data=new Float32Array(W*H*4)
+    const az=-.536,el=.34
+    const sx=Math.sin(az)*Math.cos(el),sy=Math.sin(el),sz=-Math.cos(az)*Math.cos(el)
+    for(let y=0;y<H;y++){
+      const v=(y+.5)/H, elev=(v-.5)*Math.PI, dy=Math.sin(elev), ce=Math.cos(elev)
+      for(let x=0;x<W;x++){
+        const u=(x+.5)/W, a=(u-.5)*Math.PI*2
+        const dx=ce*Math.cos(a), dz=ce*Math.sin(a)
+        let r,g,b
+        if(dy>=0){
+          const h=Math.pow(1-dy,2.6)
+          r=.10+.78*h; g=.26+.68*h; b=.62+.34*h
+          const d=Math.max(0,dx*sx+dy*sy+dz*sz)
+          const sun=Math.pow(d,900)*3.2+Math.pow(d,72)*.72+Math.pow(d,9)*.18
+          r+=sun;g+=sun*.94;b+=sun*.82
+          // Bright horizon haze band.
+          const band=Math.exp(-Math.abs(dy)*22)*.32
+          r+=band;g+=band*.96;b+=band*.9
+        }else{
+          // Darker ground bounce with a faint warm horizon lift.
+          const lift=Math.exp(dy*5.2)
+          r=.038+.13*lift; g=.041+.135*lift; b=.047+.145*lift
+        }
+        const i=(y*W+x)*4
+        data[i]=Math.max(0,r);data[i+1]=Math.max(0,g);data[i+2]=Math.max(0,b);data[i+3]=1
+      }
+    }
+    const envTex=new T.DataTexture(data,W,H,T.RGBAFormat,T.FloatType)
+    envTex.mapping=T.EquirectangularReflectionMapping
+    envTex.minFilter=T.LinearFilter;envTex.magFilter=T.LinearFilter
+    envTex.needsUpdate=true
+    // Filter once. Both PBR and custom body shaders sample this same atlas.
+    const pmrem=new T.PMREMGenerator(this.r)
+    try{
+      const rt=this.pmremRT=pmrem.fromEquirectangular(envTex)
+      this.scene.environment=this.u.skyProbe.value=rt.texture
+      this.u.skyAtlas.value.set(1/rt.width,1/rt.height,Math.log2(rt.height/4))
+      this.scene.environmentIntensity=.72
+    }catch(error){
+      console.warn('PMREM environment unavailable',error)
+    }finally{
+      pmrem.dispose()
+      envTex.dispose()
+    }
   }
   boundSceneTextures(){
     const max=Math.min(4,this.r.capabilities.getMaxAnisotropy?.()||1)
@@ -561,6 +613,15 @@ export class Renderer {
       cam.fov=v.fov+(relAspect-1)*(look?8:14)+speed*6
       cam.rotation.set(Math.atan(g)-v.tilt+(s.pitch||0)*.32,-da,(s.camRoll||0)+bank(d)*.48,'YXZ')
     }
+    // Takedown camera trauma punch + brief FOV kick (no per-frame allocation).
+    const trauma=clamp(s.trauma||0,0,1)
+    if(trauma>0&&!orbit){
+      const t=performance.now()*.001
+      cam.position.x+=Math.sin(t*79.3)*.13*trauma
+      cam.position.y+=Math.sin(t*61.7+1.3)*.09*trauma
+      cam.position.z+=Math.sin(t*71.9+.7)*.07*trauma
+    }
+    cam.fov+=(s.fovKick||0)*6.5+trauma*1.2
     cam.updateProjectionMatrix();cam.updateMatrixWorld()
     this.u.eyePos.value.copy(cam.position)
     this.car.visible=!driving&&(!!orbit||glance||this.camIndex<3)
@@ -607,6 +668,7 @@ export class Renderer {
       this.sky.layers.enable(10)
       cube.layers.set(10)
       cube.layers.enable(1)
+      cube.layers.enable(3)
       for(const face of cube.children)face.layers.mask=cube.layers.mask
     }
     cube.position.copy(this.car.position);cube.position.y+=1.224
@@ -704,6 +766,9 @@ export class Renderer {
     this.crashes.update(s,this.car,this.trafficLookup)
     this.lampGlass.update(this.car,s,!this.cockpit.root.visible&&!this.crashes.player?.damaged)
     collectLamps(this.u.lampOutput.value,this.car,this.localCars,this.reflector)
+    const fxDt=this.fxLast==null?0:Math.max(0,Math.min(.05,time-this.fxLast))
+    this.fxLast=time
+    this.takedowns.update(fxDt,this.trafficPool)
     this.scene.updateMatrixWorld()
     const around=!!orbit||this.look.enabled||this.incident
     this.crinale.update(d,this.view,around)

@@ -147,6 +147,20 @@ function renderTimingTowerDom(
             </div>
           </div>
         `;
+      } else if (e.wrecked) {
+        html += `
+          <div class="flex items-center w-[196px] h-[24px] border-b border-white/[0.06]" style="background:linear-gradient(90deg,rgba(20,23,29,.72),rgba(28,31,37,.42));filter:grayscale(1);opacity:.68">
+            <div class="w-[26px] h-full flex items-center justify-center bg-black/30 text-white/70 text-[13px] font-semibold hud-tabular border-r border-white/[0.08] shrink-0">
+              ${e.position}
+            </div>
+            <div class="flex-1 px-2 text-[12px] font-semibold text-white/65 tracking-[0.04em] truncate" style="text-decoration:line-through">
+              ${safeName}
+            </div>
+            <div class="pr-1.5 flex items-center shrink-0">
+              <span style="font:700 9px/1 var(--font-hud),sans-serif;letter-spacing:.08em;color:#ff7a7f;border:1px solid rgba(255,80,90,.55);background:rgba(90,10,16,.65);padding:2px 4px;border-radius:2px">WRECKED</span>
+            </div>
+          </div>
+        `;
       } else {
         html += `
           <div class="flex items-center w-[196px] h-[24px] hud-panel border-b border-white/[0.08]">
@@ -200,7 +214,18 @@ export function applyTelemetryToDom(
   const stage=data.remaining!=null;
   setText(refs.progressLabel,stage?'PROGRESS':'LAP');
   setText(refs.lapValue,stage?Math.floor(data.progressPct??0)+'%':String(Math.max(1,Math.round(data.lap))));
-  setStyle(refs.steeringDot,'transform','translateX('+((data.steering??0)*65).toFixed(1)+'px)');
+  setStyle(refs.steeringDot,'transform','translateX('+((data.steering??0)*80).toFixed(1)+'px)');
+  // Takedown banner + running counter (updated via refs, no React re-render).
+  const takedownName = data.takedownName || '';
+  if (refs.takedownBanner) {
+    refs.takedownBanner.hidden = !takedownName;
+    if (takedownName) setText(refs.takedownName, '— ' + takedownName.toUpperCase());
+  }
+  if (refs.takedownCounter) {
+    const count = data.takedowns ?? 0;
+    refs.takedownCounter.hidden = !count;
+    if (count) setText(refs.takedownCounter, 'TAKEDOWNS: ' + count);
+  }
   setText(refs.totalLapsValue, stage?" "+Math.ceil(data.remaining??0)+" m":`/${Math.max(1, Math.round(data.totalLaps))}`);
 
   // 2. Mid-Left: Timing Tower (rebuilt at most 10 Hz when signature changes)
@@ -210,7 +235,7 @@ export function applyTelemetryToDom(
     const gapP = data.playerGapSec !== undefined && data.playerGapSec !== null ? data.playerGapSec.toFixed(3) : '';
     const sig = `${data.position}|${gapA}|${gapB}|${gapP}|${data.leaderboard
       .slice(0, 17)
-      .map((e) => `${e.position}:${e.name}:${e.country}:${e.gapText ?? ''}`)
+      .map((e) => `${e.position}:${e.name}:${e.country}:${e.gapText ?? ''}:${e.wrecked ? 'W' : ''}`)
       .join(',')}`;
     if (sig !== cache.lastTowerSignature && (!now || now - paintGuard.tower >= 100)) {
       cache.lastTowerSignature = sig;

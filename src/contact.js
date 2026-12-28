@@ -193,7 +193,13 @@ function solve(a,b,{nx,ny,depth,x,y},railSide,rails,station){
       b.s.delay=max(b.s.delay,clamp(otherDeltaV*.059,.21,1.72))
       b.s.brake=1
     }
-    if(otherDeltaV>=WRECK_DELTA_V)b.s.wrecked=true
+    if(a.isPlayer&&b.s.packSlot&&a.s.race?.slots){
+      // Resolve the actual signed impulse in the rival's road frame,
+      // including tangential friction, before the sound cooldown filters it.
+      const h=heading(b.s.d)
+      const lateral=jy*cos(h)-jx*sin(h)
+      a.s.packEngine.wasm.pack_apply_hit(b.s.packSlot,otherDeltaV,Math.abs(lateral),Math.sign(lateral),a.s.race.elapsed)
+    }else if(otherDeltaV>=WRECK_DELTA_V)b.s.wrecked=true
   }
   if(rails&&railSide)rails.strike(station,railSide,deltaV,speed,scrape,a.s.railPaint)
   if(!a.isPlayer){

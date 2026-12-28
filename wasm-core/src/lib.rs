@@ -13,7 +13,7 @@
 //!   [0 .. 512)      INPUT  region: 8 bodies x INPUT_STRIDE (64) floats
 //!   [512 .. 1280)   OUTPUT region: 8 bodies x OUTPUT_STRIDE (96) floats
 //!   [1280 .. 1312)  SCRATCH region: road eval/projection/bounds (32 floats)
-//! [1312 .. 1518) PACK: 17 records and two brake prompt fields.
+//! [1312 .. 1756) PACK: 17 records x 26 floats (AI + takedown state) and two brake prompt fields.
 
 mod pack;
 mod physics;
@@ -28,7 +28,8 @@ const OUTPUT_BASE: usize = INPUT_BASE + MAX_BODIES * INPUT_STRIDE; // 512
 const SCRATCH_BASE: usize = OUTPUT_BASE + MAX_BODIES * OUTPUT_STRIDE; // 1280
 const SCRATCH_LEN: usize = 32;
 const PACK: usize = SCRATCH_BASE + SCRATCH_LEN;
-const BUF_LEN: usize = PACK + 206;
+const PACK_STRIDE: usize = pack::pack_stride_const();
+const BUF_LEN: usize = PACK + PACK_STRIDE * 17 + 2;
 
 // Scratch layout (offsets from SCRATCH_BASE):
 const SC_EVAL: usize = 0; // 0..8: x,y,z,heading,grade,curve,bank,altitude

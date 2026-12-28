@@ -22,6 +22,9 @@ export interface HudDomRefs {
   finishFlag: SVGGElement | null;
   steeringDot: HTMLElement | null;
   progressLabel: HTMLElement | null;
+  takedownBanner: HTMLElement | null;
+  takedownName: HTMLElement | null;
+  takedownCounter: HTMLElement | null;
   fullTrackPlayer: SVGGElement | null;
   windArrow: SVGGElement | null;
   windSpeedValue: HTMLElement | null;

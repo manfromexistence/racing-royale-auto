@@ -21,6 +21,15 @@ export class RaceFlow{
     this.count=element('div',this.layer,'rr-count')
     this.card=element('div',this.layer,'rr-card')
     this.card.hidden=true
+    this.card.innerHTML='<i class="rr-card-accent"></i><div class="rr-card-body">'+
+      '<span class="rr-card-kicker"></span>'+
+      '<div class="rr-card-line"><b class="rr-card-model"></b><span class="rr-card-badge"></span></div>'+
+      '<span class="rr-card-sub"></span></div>'
+    this.cardKicker=this.card.querySelector('.rr-card-kicker')
+    this.cardModel=this.card.querySelector('.rr-card-model')
+    this.cardBadge=this.card.querySelector('.rr-card-badge')
+    this.cardSub=this.card.querySelector('.rr-card-sub')
+    this.cardKey=''
     this.labels=Array.from({length:16},(_,i)=>{
       const el=element('div',this.layer,'rr-label')
       el.hidden=true
@@ -29,8 +38,13 @@ export class RaceFlow{
       el.innerHTML='<b></b><i style="background:linear-gradient('+(i%4===2?180:90)+'deg,'+stripes+')"></i><span></span>'
       return el
     })
+    this._sx=new Float64Array(16)
+    this._sy=new Float64Array(16)
+    this._sd=new Float64Array(16)
+    this._order=new Int32Array(16)
+    this._rank=new Int32Array(16)
     const dialog=this.dialog=element('dialog',document.body,'rr-menu')
-    dialog.innerHTML='<small>LAGO DI SERA &nbsp; / &nbsp; 4 KM RACE</small><h1>Racing Royale Auto</h1><form><label>Event<select name="event"><option value="race">Point-to-Point Race</option><option value="drive">Free Drive</option><option value="trial">Time Trial</option></select></label><label>Garage<select name="car"></select></label><label>Rivals<select name="bots"><option>6</option><option selected>10</option><option>12</option></select></label><button>START RACE ›</button></form><section hidden></section>'
+    dialog.innerHTML='<small>LAGO DI SERA &nbsp; / &nbsp; 4 KM RACE</small><h1>Racing Royale Auto</h1><form><label>Event<select name="event"><option value="race">Point-to-Point Race</option><option value="drive">Free Drive</option><option value="trial">Time Trial</option></select></label><label>Garage<select name="car"></select></label><label>Rivals<select name="bots"><option>6</option><option selected>10</option><option>12</option></select></label><button>START RACE ></button></form><section hidden></section>'
     const form=this.form=dialog.querySelector('form')
     const {car,bots}=form.elements
     for(const [i,c] of lineup.entries())car.add(new Option(c.name+'  /  '+c.power+' hp',i))
@@ -38,11 +52,30 @@ export class RaceFlow{
     form.onchange=()=>{
       const mode=form.elements.event.value
       bots.disabled=mode!=='race'
-      form.querySelector('button').textContent=mode==='race'?'START RACE ›':mode==='drive'?'DRIVE ›':'START TRIAL ›'
+      form.querySelector('button').textContent=mode==='race'?'START RACE >':mode==='drive'?'DRIVE >':'START TRIAL >'
     }
     form.onsubmit=e=>{e.preventDefault();this.start()}
     dialog.oncancel=e=>e.preventDefault()
     dialog.showModal()
+  }
+  setCard(kind,kicker,model,badge,sub){
+    const key=kind+'|'+kicker+'|'+model+'|'+badge+'|'+sub
+    if(this.cardKey===key){this.card.hidden=false;return}
+    this.cardKey=key
+    this.cardKicker.textContent=kicker
+    this.cardModel.textContent=model
+    this.cardBadge.textContent=badge
+    this.cardSub.textContent=sub
+    this.card.classList.toggle('overtake',kind==='overtake')
+    this.card.hidden=false
+  }
+  showShowcase(car){
+    this.setCard('showcase','VERONA  /  SHOWCASE',car.name.toUpperCase(),'GR.3',car.type.toUpperCase()+' · '+car.power+' HP')
+  }
+  showOvertake(name,car,place){
+    const c=car||{}
+    this.setCard('overtake','OVERTAKE',String(name||'RIVAL').toUpperCase(),'P'+(place||''),
+      (c.name||'RIVAL').toUpperCase()+' · '+(c.type||'GT').toUpperCase())
   }
   async start(){
     const a=this.app,s=a.state,f=this.form.elements
@@ -62,9 +95,11 @@ export class RaceFlow{
         this.phase=-1
         this.grid=s.race
         a.game.camIndex=0
-        this.card.textContent=s.car.name+'   /   '+s.car.type+'   ·   '+s.car.power+' hp'
-        this.card.hidden=false
-        for(let i=0;i<s.traffic.length;i++)this.labels[i].lastChild.textContent=s.traffic[i].name
+        this.showShowcase(s.car)
+        for(let i=0;i<s.traffic.length;i++){
+          this.labels[i].lastChild.textContent=s.traffic[i].name
+          this.labels[i].classList.remove('wrecked')
+        }
       }
     }finally{this.busy=false}
   }
@@ -101,6 +136,7 @@ export class RaceFlow{
   }
   clear(){
     this.card.hidden=true
+    this.cardKey=''
     this.count.textContent=''
     this.fade.style.opacity=0
     for(const el of this.labels)el.hidden=true
@@ -111,47 +147,90 @@ export class RaceFlow{
     this.visible=true
     if(!this.grid){
       if(s.time>.85)this.count.textContent=''
-      this.card.hidden=!(s.time<r.toastUntil)
-      if(!this.card.hidden)this.card.textContent='OVERTAKE   /   '+r.passed.name+'   ·   '+r.passed.car.name
+      if(s.time<r.toastUntil&&r.passed){
+        this.showOvertake(r.passed.name,r.passed.car,r.place)
+      }else{
+        this.card.hidden=true
+      }
     }
     const cam=g.camera,eye=cam.position
+    const traffic=s.traffic
+    let count=0
+    // Pass 1: project candidates (only 4 closest ahead/nearby survive).
     for(let i=0;i<this.labels.length;i++){
-      const t=s.traffic[i],el=this.labels[i],car=t&&g.trafficPool.get(t)
-      const dist=car?eye.distanceTo(car.position):Infinity
-      let show=dist<180&&!this.grid
+      const el=this.labels[i],t=traffic[i]
+      const car=t&&g.trafficPool.get(t)
+      if(this.grid||!t||!t.active||!car){el.hidden=true;continue}
+      const dist=eye.distanceTo(car.position)
+      if(t.wrecked||dist>=180||t.d<s.d-38){el.hidden=true;continue}
       const v=this.point
+      v.copy(car.position);v.y+=2.05
+      const steps=Math.ceil(dist/7)
+      let show=true
+      for(let j=1;j<steps;j++){
+        const u=j/steps
+        const center=roadPoint(s.d+(t.d-s.d)*u,0,0,this.sample)
+        const x=eye.x+(v.x-eye.x)*u-center.x,z=eye.z+(v.z-eye.z)*u-center.z
+        if(center.y>eye.y+(v.y-eye.y)*u||x*x+z*z>121){show=false;break}
+      }
       if(show){
-        v.copy(car.position);v.y+=2.05
-        const steps=Math.ceil(dist/7)
-        for(let j=1;j<steps;j++){
-          const u=j/steps
-          const center=roadPoint(s.d+(t.d-s.d)*u,0,0,this.sample)
-          const x=eye.x+(v.x-eye.x)*u-center.x,z=eye.z+(v.z-eye.z)*u-center.z
-          if(center.y>eye.y+(v.y-eye.y)*u||x*x+z*z>121){show=false;break}
-        }
         v.project(cam)
-        show=show&&Math.abs(v.x)<1&&Math.abs(v.y)<1&&Math.abs(v.z)<1
+        show=Math.abs(v.x)<1&&Math.abs(v.y)<1&&Math.abs(v.z)<1
       }
-      el.hidden=!show
-      if(!show)continue
-      // Suppress a distant tag when another car fills the same sightline.
-      for(let j=0;j<s.traffic.length;j++){
-        const other=g.trafficPool.get(s.traffic[j])
-        if(!other||other===car||eye.distanceToSquared(other.position)>=dist*dist)continue
-        const q=this.sample.copy(other.position)
-        q.y+=1.12
-        q.project(cam)
-        if(Math.abs(q.z)<1&&Math.abs(q.x-v.x)<1.1/Math.max(4,eye.distanceTo(other.position))&&
-          Math.abs(q.y-v.y)<1.7/Math.max(4,eye.distanceTo(other.position))){
-          el.hidden=true
-          break
+      if(show){
+        // Suppress a distant tag when another car fills the same sightline.
+        for(let j=0;j<traffic.length;j++){
+          const other=g.trafficPool.get(traffic[j])
+          if(!other||other===car||eye.distanceToSquared(other.position)>=dist*dist)continue
+          const q=this.sample.copy(other.position)
+          q.y+=1.12;q.project(cam)
+          if(Math.abs(q.z)<1&&Math.abs(q.x-v.x)<1.1/Math.max(4,eye.distanceTo(other.position))&&
+            Math.abs(q.y-v.y)<1.7/Math.max(4,eye.distanceTo(other.position))){show=false;break}
         }
       }
-      if(el.hidden)continue
-      const pos=t.place||r.order.find(row=>row.car===t)?.place
+      if(!show){el.hidden=true;continue}
+      this._sx[count]=(1+v.x)*innerWidth*.5
+      this._sy[count]=(1-v.y)*innerHeight*.5
+      this._sd[count]=dist
+      this._order[count]=i
+      this._rank[count]=t.place||r.order.find(row=>row.car===t)?.place||1
+      count++
+    }
+    // Keep only the 4 closest cars ahead/nearby (insertion sort, no alloc).
+    count=Math.min(count,16)
+    for(let i=1;i<count;i++){
+      const di=this._sd[i],oi=this._order[i],xi=this._sx[i],yi=this._sy[i],ri=this._rank[i]
+      let j=i-1
+      while(j>=0&&this._sd[j]>di){
+        this._sd[j+1]=this._sd[j];this._order[j+1]=this._order[j]
+        this._sx[j+1]=this._sx[j];this._sy[j+1]=this._sy[j];this._rank[j+1]=this._rank[j]
+        j--
+      }
+      this._sd[j+1]=di;this._order[j+1]=oi;this._sx[j+1]=xi;this._sy[j+1]=yi;this._rank[j+1]=ri
+    }
+    const shown=Math.min(count,4)
+    for(let i=shown;i<count;i++)this.labels[this._order[i]].hidden=true
+    // Pass 2: fast 2D vertical de-overlap (push colliding pills 24px apart).
+    // Keep the closest tag anchored and move each subsequent one up
+    // monotonically until it clears every nearer rectangle.
+    for(let i=1;i<shown;i++){
+      for(let pass=0;pass<i;pass++){
+        const y=this._sy[i]
+        for(let j=0;j<i;j++){
+          if(Math.abs(this._sx[i]-this._sx[j])<150&&Math.abs(this._sy[i]-this._sy[j])<24)
+            this._sy[i]=this._sy[j]-24
+        }
+        if(y===this._sy[i])break
+      }
+    }
+    for(let k=0;k<shown;k++){
+      const idx=this._order[k],el=this.labels[idx],t=traffic[idx]
+      el.hidden=this._sy[k]<24
+      el.classList.toggle('wrecked',!!t.wrecked)
+      const pos=this._rank[k]
       if(el.rank!==pos){el.rank=pos;el.firstChild.textContent=pos}
-      el.style.opacity=Math.min(1,(180-dist)/45)
-      el.style.transform='translate('+((1+v.x)*innerWidth*.5)+'px,'+((1-v.y)*innerHeight*.5)+'px) translate(-50%,-100%) scale('+Math.max(.68,1-dist*.002)+')'
+      el.style.opacity=Math.min(1,(180-this._sd[k])/45)
+      el.style.transform='translate('+this._sx[k].toFixed(1)+'px,'+this._sy[k].toFixed(1)+'px) translate(-50%,-100%) scale('+Math.max(.68,1-this._sd[k]*.002).toFixed(2)+')'
     }
   }
   finish(){
@@ -159,7 +238,7 @@ export class RaceFlow{
     this.clear()
     const panel=this.dialog.querySelector('section')
     this.form.hidden=true;panel.hidden=false
-    panel.innerHTML='<small>CLASSIFIED</small><h2>P'+r.place+' / '+r.total+'</h2><p>Total time <b>'+clock(s.runTime)+'</b></p><p>Best sector <b>'+clock(Math.min(...s.sectorTimes))+'</b></p><p>Gap to winner <b>+'+r.leaderGapTime.toFixed(3)+' s</b></p><button>RACE AGAIN ›</button><button>CHANGE EVENT</button>'
+    panel.innerHTML='<small>CLASSIFIED</small><h2>P'+r.place+' / '+r.total+'</h2><p>Total time <b>'+clock(s.runTime)+'</b></p><p>Best sector <b>'+clock(Math.min(...s.sectorTimes))+'</b></p><p>Gap to winner <b>+'+r.leaderGapTime.toFixed(3)+' s</b></p>'+(s.takedowns?'<p>Takedowns <b>'+s.takedowns+'</b></p>':'')+'<button>RACE AGAIN ›</button><button>CHANGE EVENT</button>'
     panel.firstElementChild.nextElementSibling.setAttribute('aria-live','polite')
     const [again,change]=panel.querySelectorAll('button')
     again.onclick=()=>this.start()

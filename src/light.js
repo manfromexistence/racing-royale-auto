@@ -27,7 +27,7 @@ export class LightRig {
     this.u={...textures,timedRun:U(0),sun:U(V()),keyLight:U(V()),bounce:U(V()),mist:U(V()),
       shadeVP:U(M()), shadeDepth:U(null), shadePixel:U(1/2048), passId:U(0),
       shadeLastVP:U(M()), shadeLast:U(null), shadeHistory:U(0),
-      probe:U(null),mirrorMap:U(null), mirrorVP:U(M()),
+      probe:U(null),skyProbe:U(null),skyAtlas:U(V()),envIntensity:U(1.16),mirrorMap:U(null), mirrorVP:U(M()),
       terrainReach:U(new T.Vector2(930,467)),
       clock:U(0),dusk:U(0),seaGate:U(0),waterLevel:U(0),rangeShift:U(0),
       damp:U(1), rain:U(0), rainCloud:U(0), canopySample:U(new T.Vector2()),under:U(0), tunnelHue:U(V(.98,.90,.76)), odometer:U(0), forest:U(0), sight:U(650),
@@ -65,6 +65,9 @@ export class LightRig {
       m.set(mix(m.x,.566-a*.107,cover),mix(m.y,.625-a*.159,cover),mix(m.z,.675-a*.171,cover))
     }
     u.under.value=tunnelShade(d)
+    // Crisp sky/sun probe dims smoothly inside tunnels so clearcoat picks up
+    // the intense overhead tunnel lamps instead of flat grey sky.
+    u.envIntensity.value=(1.16-.86*u.under.value)*(1-.24*cover)
     u.odometer.value=d
     const tunnel=ranges(d,tunnels,281)
     if(tunnel)u.tunnelHue.value.fromArray(tunnelLampColors[tunnels.indexOf(tunnel)])

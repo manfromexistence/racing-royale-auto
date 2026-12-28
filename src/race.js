@@ -396,31 +396,52 @@ function initPack(s){
   r.slots=[r.player,...r.order.filter(row=>!row.player)]
   b.fill(0,r.base,r.base+17*r.width+2)
   for(let i=0;i<r.total;i++){
-    const row=r.slots[i],k=r.base+i*r.width
+    const row=r.slots[i],k=r.base+i*r.width,car=row.car
     b[k]=b[k+10]=row.d
-    b[k+1]=(row.car||s).l
+    b[k+1]=(car||s).l
     b[k+11]=row.grid
+    b[k+4]=i+1
+    if(car)car.packSlot=i
+    b[k+12]=100 // structural integrity
+    b[k+13]=0  // active
+    b[k+14]=b[k+16]=-1000
+    b[k+23]=car?lineup[car.carId]?.weight||1450:s.car.weight
   }
   rankPack(s,s.d,0)
 }
 
 function advancePack(s,dt){
   const r=s.race,e=s.packEngine,b=e.view()
-  e.wasm.pack_step(r.total,dt,r.difficulty,s.wetness||0)
+  const time=(r.elapsed||0)+dt
+  e.wasm.pack_step(r.total,dt,r.difficulty,s.wetness||0,time)
   for(let i=1;i<r.total;i++){
     const t=r.slots[i].car,k=r.base+i*r.width
+    const prevVelocity=t.vel
     t.before=t.d
     t.time+=dt
     t.d=b[k];t.l=b[k+1]
-    t.brakeLight=t.vel>b[k+2]+.01?1:0
-    t.vel=b[k+2];t.lat=b[k+9]
-    t.yaw=Math.atan2(t.lat,Math.max(6,t.vel))
-    t.steer=t.yaw*.4
+    const v=b[k+2],wrecked=b[k+13]>.5
+    t.brakeLight=!wrecked&&prevVelocity>v+.01?1:0
+    t.vel=v;t.lat=b[k+9]
+    t.wrecked=wrecked
+    t.health=b[k+12]
+    t.healthMax=100
+    t.wreckTime=b[k+22]
+    if(wrecked){
+      // Cut the racing line: spin-out yaw, tilt, guardrail scrape.
+      t.yaw=b[k+24];t.roll=b[k+20];t.pitch=b[k+21];t.heave=0
+      t.steer=Math.max(-.55,Math.min(.55,t.yaw*.35))
+      t.throttle=0
+    }else{
+      t.yaw=Math.atan2(t.lat,Math.max(6,t.vel))
+      t.steer=t.yaw*.4;t.roll=0;t.pitch=0
+      t.throttle=t.brakeLight?0:.82
+    }
     t.travel+=dt*t.vel
     t.frontWheel=t.rearWheel=t.travel/.34
     t.rpm=Math.max(920,t.setRatio(true))
-    t.throttle=t.brakeLight?0:.82
     t.active=t.d<r.finish+68
+
   }
 }
 
@@ -438,28 +459,36 @@ function rankPack(s,before,dt){
     const old=row.place
     row.place=b[k+4];row.d=b[k];row.finishTime=b[k+3]||null
     row.gapSec=b[k+5]
+    row.wrecked=!!(t&&b[k+13]>.5)
     r.order[row.place-1]=row
     if(t){
+      if(row.wrecked&&!t.takedownReported){
+        t.takedownReported=true
+        s.event('takedown',{bot:t,name:t.name,carId:t.carId,tint:t.tint,d:t.d,l:t.l,yaw:t.yaw,speed:t.vel,side:Math.sign(b[k+20])||1})
+      }
       t.place=row.place;t.finished=!!row.finishTime;t.finishTime=row.finishTime
-      if(old<r.place&&row.place>b[base+4]){s.passes++;r.passed=t;r.toastUntil=s.time+2}
+      t.wrecked=row.wrecked;t.health=b[k+12];t.wreckTime=b[k+22]
+      if(old<r.place&&row.place>b[base+4]&&!row.wrecked){s.passes++;r.passed=t;r.toastUntil=s.time+2}
     }
   }
   r.place=r.player.place
   r.gap=Math.max(0,r.order[0].d-s.d)
   r.ahead=r.place>1?r.order[r.place-2].d-s.d:null
-  r.behind=r.place<r.total?s.d-r.order[r.place].d:null
+  r.behind=r.place<r.total&&!r.order[r.place].wrecked?s.d-r.order[r.place].d:null
   r.aboveSec=b[base+6];r.belowSec=b[base+7]
   r.suggested=b[base+17*r.width+1]?b[base+17*r.width]:0
   if(r.player.finishTime){
     s.runTime=r.elapsed=r.player.finishTime
     r.leaderGapTime=r.player.gapSec
   }
-  // Merge the two already ranked halves in distance order for contact tests.
-  let a=r.place-2,c=r.place
-  s.nearby.length=0
-  while(a>=0||c<r.total){
-    const take=a>=0&&(c>=r.total||r.order[a].d-s.d<s.d-r.order[c].d)
-    const t=r.order[take?a--:c++].car
-    if(t.active&&abs(t.d-s.d)<=462)s.nearby.push(t)
+  // DNF rows sort last regardless of distance. Contacts require nearest first.
+  const near=s.nearby
+  near.length=0
+  for(let i=1;i<r.total;i++){
+    const t=r.slots[i].car,distance=abs(t.d-s.d)
+    if(!t.active||distance>462)continue
+    let j=near.length
+    while(j>0&&abs(near[j-1].d-s.d)>distance){near[j]=near[j-1];j--}
+    near[j]=t
   }
 }

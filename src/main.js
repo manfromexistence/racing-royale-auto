@@ -85,6 +85,7 @@ export class Strada {
     this.last=0;this.lastDraw=0;this.autoScale=.88;this.cooldown=0
     this.perf=null;this.perfPhysicsMs=0;this.perfRenderMs=0
     this.engine=null;this.engineName='JS';this.engineFallback=null
+    this.hitStop=0
     this.resetStats()
     this.frame=this.frame.bind(this)
     this.dirty=true
@@ -119,7 +120,10 @@ export class Strada {
     this.ready=true
     syncGt7Hud(this)
     this.duo.ready()
-    if(!staging&&!this.state.pair&&!this.menu.page)this.flow=new RaceFlow(this)
+    if(!staging&&!this.state.pair&&!this.menu.page){
+      this.flow=new RaceFlow(this)
+      syncGt7Hud(this)
+    }
     if(staging||import.meta.env.DEV||params.has('diagnostics')){
       Object.assign(window,{game,state:this.state,app:this,ready:true})
       if(staging)this.installStudio()
@@ -188,6 +192,10 @@ export class Strada {
     this.sectors.result=null
     this.record=false
     this.game.crashes.reset()
+    this.game.takedowns?.reset()
+    this.hitStop=0
+    this.state.trauma=0;this.state.fovKick=0
+    this.state.takedowns=0;this.state.takedownName='';this.state.takedownUntil=0
     this.hud.peer('')
     this.hud.expire(Infinity)
     this.game.trails.reset()
@@ -354,6 +362,17 @@ export class Strada {
       g.cockpit.impact?.(data)
       if(data.penalty>0)hud.toast('Impact   +'+data.penalty+' s',1.45)
     }
+    if(type==='takedown'){
+      s.takedowns=(s.takedowns||0)+1
+      s.takedownName=data?.name||'Rival'
+      s.takedownUntil=(s.time||0)+3.2
+      s.trauma=Math.min(1,(s.trauma||0)+.78)
+      s.fovKick=Math.min(1.25,(s.fovKick||0)+1)
+      this.hitStop=Math.max(this.hitStop||0,.04)
+      this.audio.takedown?.()
+      g.takedowns?.burst(data.d,data.l,data.yaw||0,data.tint??0,data.speed||0,data.bot||null)
+      this.invalidate()
+    }
     if(type==='recover'){
       this.input.feedback.stop()
       g.crashes.reset(s)
@@ -410,8 +429,12 @@ export class Strada {
     this.perfPhysicsMs=0;this.perfRenderMs=0
     const s=this.state,g=this.game
     syncGt7Hud(this)
-    const seconds=this.last?(now-this.last)*.001:0
+    const rawSeconds=this.last?(now-this.last)*.001:0
     this.last=now
+    if(s.trauma)s.trauma=Math.max(0,s.trauma-rawSeconds*1.9)
+    if(s.fovKick)s.fovKick=Math.max(0,s.fovKick-rawSeconds*2.6)
+    let seconds=rawSeconds
+    if(this.hitStop>0){const pause=Math.min(this.hitStop,rawSeconds);this.hitStop-=pause;seconds-=pause}
     const locked=this.flow?.tick(seconds)
     if(this.flow?.dialog.open)return
     if(this.flow?.grid&&!this.menu.page){

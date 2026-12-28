@@ -31,7 +31,7 @@ for(let tick=1;tick<=120*160;tick++){
   b[base+10]=b[base]
   b[base]=s.d+tick*TICK*34
   b[base+2]=34
-  wasm.pack_step(17,TICK,0,0)
+  wasm.pack_step(17,TICK,0,0,tick*TICK)
   wasm.pack_rank(17,tick*TICK,TICK,0)
   if(b[base+17*width+1]){
     prompts++
