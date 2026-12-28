@@ -1,3 +1,4 @@
+import {Vector3} from 'three'
 import {lineup} from './motor.js'
 import {setup} from './chassis.js'
 import {impactRide} from './ride.js'
@@ -9,21 +10,32 @@ export const WRECK_DELTA_V=15
 // Chamfered corner envelopes project the coachwork, with mirrors excluded.
 // The solver uses (north,east) in metres and kg. A body's local frame uses
 // (forward,right). At the renderer boundary only, convert to (x, y, z).
-const hulls=setup.map((cfg,i)=>{
+const hullX=[],hullY=[]
+for(const [i,cfg] of setup.entries()){
   const w=lineup[i].edge-.011,n=cfg.nose-.028,b=cfg.tail-.018
   const shoulder=i===0 ? .178:i===1 ? .137:.091
-  return [[n,-w+shoulder],[n,w-shoulder],[n-.298,w],[-b+.232,w],[-b,w-shoulder],[-b,-w+shoulder],[-b+.232,-w],[n-.298,-w]]
-})
+  hullX[i]=new Float64Array([n,n,n-.298,-b+.232,-b,-b,-b+.232,n-.298])
+  hullY[i]=new Float64Array([-w+shoulder,w-shoulder,w,w,w-shoulder,-w+shoulder,-w,-w])
+}
 
-function proxy(s,isPlayer){
-  const pos=roadPoint(s.d,s.l)
+// Scratch state reused by every contact test. The solver copies anything it
+// keeps into fresh event payloads before returning, so one player proxy and
+// one rival proxy per call are enough and nothing is allocated per substep.
+const proxyPos=new Vector3()
+function proxy(out,s,isPlayer){
+  roadPoint(s.d,s.l,0,proxyPos)
   const id=isPlayer?s.carId:s.id
   const angle=heading(s.d)+s.yaw+(!isPlayer&&s.sign<0?PI:0)
   const c=cos(angle),r=sin(angle),u=isPlayer?s.vel:s.speed,v=s.sideVel
   const mass=lineup[id].weight
-  return {s,id,isPlayer,x:-pos.z,y:pos.x,c,r,im:1/mass,ii:1/(mass*setup[id].inertia),
-    vx:c*u-r*v,vy:r*u+c*v,omega:s.rot}
+  out.s=s;out.id=id;out.isPlayer=isPlayer
+  out.x=-proxyPos.z;out.y=proxyPos.x;out.c=c;out.r=r
+  out.im=1/mass;out.ii=1/(mass*setup[id].inertia)
+  out.vx=c*u-r*v;out.vy=r*u+c*v;out.omega=s.rot
+  return out
 }
+const proxyA={s:null,id:0,isPlayer:false,x:0,y:0,c:0,r:0,im:0,ii:0,vx:0,vy:0,omega:0}
+const proxyB={s:null,id:0,isPlayer:false,x:0,y:0,c:0,r:0,im:0,ii:0,vx:0,vy:0,omega:0}
 function move(a,x,y){
   const s=a.s,theta=heading(s.d),cs=cos(theta),sn=sin(theta)
   const d=(cs*x+sn*y)/max(.8,1-s.l*curve(s.d))
@@ -32,20 +44,39 @@ function move(a,x,y){
   s.d=clamp(s.d+d,entrant?0:-96,entrant?LENGTH:LENGTH+42)
   s.yaw+=theta-heading(s.d)
 }
+// Oriented bounding hulls in a flat scratch layout: no arrays, closures or
+// iterator objects are created while two cars are close enough to touch.
+const shapeAx=new Float64Array(8),shapeAy=new Float64Array(8)
+const shapeBx=new Float64Array(8),shapeBy=new Float64Array(8)
+const hitScratch={nx:0,ny:0,depth:0,x:0,y:0}
 function faceContact(a,b){
-  const shapeA=hulls[a.id].map(([x,y])=>[a.c*x-a.r*y,a.r*x+a.c*y])
-  const shapeB=hulls[b.id].map(([x,y])=>[b.c*x-b.r*y+b.x-a.x,b.r*x+b.c*y+b.y-a.y])
+  const hx=hullX[a.id],hy=hullY[a.id],gx=hullX[b.id],gy=hullY[b.id]
+  for(let i=0;i<8;i++){
+    const x=hx[i],y=hy[i]
+    shapeAx[i]=a.c*x-a.r*y
+    shapeAy[i]=a.r*x+a.c*y
+  }
+  for(let i=0;i<8;i++){
+    const x=gx[i],y=gy[i]
+    shapeBx[i]=b.c*x-b.r*y+b.x-a.x
+    shapeBy[i]=b.r*x+b.c*y+b.y-a.y
+  }
   let depth=Infinity,nx=0,ny=0,borderA=0,borderB=0
   // Separating axes of the two convex, non-rotationally symmetric bodies.
-  for(const shape of [shapeA,shapeB]){
-    const orientation=shape===shapeA?1:-1
-    for(let i=0;i<shape.length;i++){
-      const p=shape[i],q=shape[(i+1)%shape.length]
-      const dx=q[0]-p[0],dy=q[1]-p[1],length=hypot(dx,dy)
+  for(let shape=0;shape<2;shape++){
+    const orientation=shape===0?1:-1
+    const sx=shape===0?shapeAx:shapeBx,sy=shape===0?shapeAy:shapeBy
+    for(let i=0;i<8;i++){
+      const j=(i+1)&7
+      const dx=sx[j]-sx[i],dy=sy[j]-sy[i],length=hypot(dx,dy)
       const x=orientation*dy/length,y=-orientation*dx/length
       let hi=-Infinity,lo=Infinity
-      for(const [u,v] of shapeA)hi=max(hi,u*x+v*y)
-      for(const [u,v] of shapeB)lo=min(lo,u*x+v*y)
+      for(let k=0;k<8;k++){
+        const p=shapeAx[k]*x+shapeAy[k]*y
+        if(p>hi)hi=p
+        const q=shapeBx[k]*x+shapeBy[k]*y
+        if(q<lo)lo=q
+      }
       if(hi<=lo)return null
       if(hi-lo<depth){
         depth=hi-lo;nx=x;ny=y;borderA=hi;borderB=lo
@@ -57,19 +88,25 @@ function faceContact(a,b){
   // arm in an offset hit generates yaw on both cars.
   let loA=Infinity,hiA=-Infinity,loB=Infinity,hiB=-Infinity
   const skin=.047+depth*.113
-  for(const [x,y] of shapeA){
+  for(let i=0;i<8;i++){
+    const x=shapeAx[i],y=shapeAy[i]
     if(x*nx+y*ny<borderA-skin)continue
     const t=-ny*x+nx*y
-    loA=min(loA,t);hiA=max(hiA,t)
+    if(t<loA)loA=t
+    if(t>hiA)hiA=t
   }
-  for(const [x,y] of shapeB){
+  for(let i=0;i<8;i++){
+    const x=shapeBx[i],y=shapeBy[i]
     if(x*nx+y*ny>borderB+skin)continue
     const t=-ny*x+nx*y
-    loB=min(loB,t);hiB=max(hiB,t)
+    if(t<loB)loB=t
+    if(t>hiB)hiB=t
   }
   const along=(max(loA,loB)+min(hiA,hiB))*.5
   const across=(borderA+borderB)*.5
-  return {nx,ny,depth,x:across*nx-along*ny,y:across*ny+along*nx}
+  hitScratch.nx=nx;hitScratch.ny=ny;hitScratch.depth=depth
+  hitScratch.x=across*nx-along*ny;hitScratch.y=across*ny+along*nx
+  return hitScratch
 }
 function local(a,x,y,nx,ny){
   return {
@@ -246,7 +283,7 @@ function solve(a,b,{nx,ny,depth,x,y},railSide,rails,station){
 
 export function receiveReaction(s,t,hit){
   const [,,u,v,x,z,nx,nz,ox,oz,onx,onz,normalImpulse,tangentImpulse,slipSpeed,closing,energyJ]=hit
-  const p=proxy(s,true),speed=s.vel
+  const p=proxy(proxyA,s,true),speed=s.vel
   apply(p,-p.c*z-p.r*x,-p.r*z+p.c*x,(p.c*u-p.r*v)/p.im,(p.r*u+p.c*v)/p.im)
   const side=abs(nx)>.34?sign(nx):sign(x)||1
   const deltaV=hypot(u,v)
@@ -262,7 +299,7 @@ export function receiveReaction(s,t,hit){
 
 export function vehicleContact(player,traffic,isPlayer=true){
   if(abs(player.d-traffic.d)>5.49||abs(player.l-traffic.l)>5.07)return
-  const a=proxy(player,isPlayer),b=proxy(traffic,false)
+  const a=proxy(proxyA,player,isPlayer),b=proxy(proxyB,traffic,false)
   const hit=faceContact(a,b)
   if(hit)solve(a,b,hit,0)
 }
@@ -285,7 +322,9 @@ export function barrierContact(s,isPlayer=true,rails=s.rails){
   // corners on the outside of a bend. Test each chamfer against that arc.
   const k=curve(s.d),scale=1/max(.8,1-k*s.l),arc=k*scale
   let extent=-Infinity,px=0,py=0,count=0
-  for(const [x,y] of hulls[id]){
+  const hx=hullX[id],hy=hullY[id]
+  for(let i=0;i<8;i++){
+    const x=hx[i],y=hy[i]
     const f=c*x-r*y,l=r*x+c*y
     const gap=side*(l-.5*arc*f*f)+width-roadWidth(s.d+f*scale,side,rails)
     if(gap>extent+.019)count=px=py=0
@@ -296,7 +335,7 @@ export function barrierContact(s,isPlayer=true,rails=s.rails){
   }
   const depth=abs(s.l)+extent-width
   if(depth<=0||!count)return
-  const a=proxy(s,isPlayer)
+  const a=proxy(proxyA,s,isPlayer)
   const f=px/count,l=py/count
   const angle=heading(s.d),dx=cos(angle),dy=sin(angle)
   // At a bridge approach the curb tapers into the lane. Include its

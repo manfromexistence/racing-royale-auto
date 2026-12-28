@@ -72,9 +72,12 @@ export function selectRims(car){
   const {data,params,rims}=car
   if(car.compactWheels||!data.lite||data.variant>=3)return
   const eye=params.eyePos?.value
-  const near=rims[0].geometry!==data.wheel
+  const inst=car.wheelInst
+  const current=inst?inst.geometry:rims[0].geometry
+  const near=current!==data.wheel
   const want=!!eye&&car.position.distanceToSquared(eye)<(near?289:169)
   if(want===near)return
   const next=want?fineWheel(data.wheel):data.wheel
-  for(const wheel of rims)wheel.geometry=next
+  if(inst)inst.geometry=next
+  else for(const wheel of rims)wheel.geometry=next
 }

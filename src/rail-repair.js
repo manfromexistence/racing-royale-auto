@@ -1,4 +1,4 @@
-import {heading,roadPoint,RAIL,clamp} from './route.js'
+import {heading,altitude,bank,RAIL,clamp} from './route.js'
 
 // The worker packets are pristine. Only allocate private buffers for
 // sections which have actually received a dent. Deform on the CPU so the
@@ -37,8 +37,10 @@ export class BarrierMeshes {
           const a=history.at(d,v),b=history.at(d+2,v)
           if(!a&&!b)continue
           const wood=side===2,spans=wood?16:48
-          const deck=roadPoint(d,v*RAIL).y
-          const far=roadPoint(d+2,v*RAIL).y
+          // Same height as roadPoint(d, v*RAIL).y without allocating a Vector3
+          // for every dented rail vertex.
+          const deck=altitude(d)+v*RAIL*bank(d)
+          const far=altitude(d+2)+v*RAIL*bank(d+2)
           for(let j=start;j<end;j++){
             // Each ribbon's first two vertices sit on the near end. The
             // remaining vertices are the cap, shoe, screws and reflectors.

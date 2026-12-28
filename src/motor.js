@@ -436,7 +436,7 @@ void main(){
   gl_FragColor=vec4(aerial(color,P),tag);
 }`
 export class Motor extends T.Group{
-  constructor(data,common,lib,tint,sharedLayout){
+  constructor(data,common,lib,tint,sharedLayout,options){
     super()
     this.data=data
     const uniforms=this.params={...common,paintRGB:{value:paint(tint)},brake:{value:0},lamps:{value:0},reverse:{value:0},interiorShade:{value:1}}
@@ -454,10 +454,32 @@ export class Motor extends T.Group{
     this.shell=new T.Mesh(data.body,this.material)
     this.shell.name=data.label??lineup[data.id].name
     this.add(this.shell)
+    // Pooled traffic cars draw all four corners with one InstancedMesh: four
+    // wheel draw calls per car collapse into one. The rims stay lightweight
+    // pose proxies (not part of the scene graph) so the shared pose code and
+    // the compact-index geometry switch keep working unchanged.
+    const instanced=!!options?.instancedWheels&&!!data.lite
+    if(instanced){
+      // The wheels share the car's uniforms (paint, brake, lamps) through a
+      // separate material so Three keeps one linked program variant per
+      // material: alternating instanced and non-instanced draws of the same
+      // material re-uploads every uniform on each switch.
+      const wheelMaterial=new T.ShaderMaterial({vertexShader,fragmentShader:lib+fragmentShader,uniforms,
+        side:T.DoubleSide,defines:{LITE:1}})
+      const mesh=new T.InstancedMesh(data.wheel,wheelMaterial,4)
+      mesh.name='Traffic wheels'
+      mesh.frustumCulled=false
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      for(let i=0;i<4;i++)mesh.setMatrixAt(i,new T.Matrix4())
+      this.wheelMaterial=wheelMaterial
+      this.wheelInst=mesh
+      this._wheelMatrix=new T.Matrix4()
+      this.add(mesh)
+    }
     this.rims=[]
     for(const z of [data.rear,data.front]) for(const s of [-1,1]){
       const r=z>0?data.radius:data.frontRadius
-      const obj=new T.Mesh(data.wheel,this.material)
+      const obj=instanced?new T.Object3D():new T.Mesh(data.wheel,this.material)
       obj.position.set(s*data.offset,r,z)
       obj.userData.radius=r
       obj.userData.rideOffset=0
@@ -466,7 +488,7 @@ export class Motor extends T.Group{
       if(data.lite)obj.rotation.order='YXZ'
       else setupArm(obj)
       this.rims.push(obj)
-      this.add(obj)
+      if(!instanced)this.add(obj)
     }
     this.updateCalipers=attachCalipers(this)
     this.updateAero=attachAero(this,sharedLayout)
@@ -512,7 +534,12 @@ export class Motor extends T.Group{
       // The inner wheel runs on a tighter circle than the outer one.
       if(i>1)wheel.rotation.y=ride?-Math.atan(turn/(1+(i===2?1:-1)*rack)):-steer
       if(hub.arm)moveArm(wheel,pitch,roll,heave,contact)
+      if(this.wheelInst){
+        this._wheelMatrix.compose(wheel.position,wheel.quaternion,wheel.scale)
+        this.wheelInst.setMatrixAt(i,this._wheelMatrix)
+      }
     }
+    if(this.wheelInst)this.wheelInst.instanceMatrix.needsUpdate=true
     this.updateCalipers?.()
     this.updateFlex?.(ride)
     this.updateCabin?.(steer,pitch,roll)

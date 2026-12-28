@@ -12,7 +12,7 @@
     "verify:route": "node --max-old-space-size=512 tools/survey.mjs",
     "verify:shaders": "node tools/glsl.mjs",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
-    "build:wasm": "cd wasm-core && wasm-pack build --target web --release --out-dir ../public/wasm",
+    "build:wasm": "cd wasm-core && wasm-pack build --target web --release --out-dir ../public/wasm && cd .. && node tools/wasm-opt.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev"
   },

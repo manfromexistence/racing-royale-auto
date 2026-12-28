@@ -19,6 +19,63 @@ import { getFlagSvgMarkup } from '@/components/FlagIcon';
 import type { HudDomRefs, HudRuntimeCache } from '@/components/hud-types';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+// Only track points inside this world-space radius can land in the heading-up
+// MFD viewport (~23 m radius at zoom 3.1). A generous window keeps the chord of
+// the closed path well outside the clipped SVG area.
+const MFD_WINDOW_M = 600;
+const MFD_WINDOW_SQ = MFD_WINDOW_M * MFD_WINDOW_M;
+
+function buildMfdPath(
+  pts: TelemetryData['trackPoints'],
+  player: TelemetryData['playerPos'],
+  zoom: number,
+  cx: number,
+  cy: number
+): string {
+  const n = pts.length;
+  if (n === 0) return '';
+  // Nearest track sample to the player: a cheap index scan, no allocations.
+  let nearest = 0;
+  let best = Infinity;
+  for (let i = 0; i < n; i++) {
+    const dx = pts[i].x - player.x;
+    const dy = pts[i].y - player.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < best) {
+      best = d2;
+      nearest = i;
+    }
+  }
+  let lo = nearest;
+  while (lo > 0) {
+    const dx = pts[lo - 1].x - player.x;
+    const dy = pts[lo - 1].y - player.y;
+    if (dx * dx + dy * dy > MFD_WINDOW_SQ) break;
+    lo--;
+  }
+  let hi = nearest;
+  while (hi < n - 1) {
+    const dx = pts[hi + 1].x - player.x;
+    const dy = pts[hi + 1].y - player.y;
+    if (dx * dx + dy * dy > MFD_WINDOW_SQ) break;
+    hi++;
+  }
+  const rad = (player.heading * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const px = player.x;
+  const py = player.y;
+  let d = '';
+  for (let i = lo; i <= hi; i++) {
+    const dx = pts[i].x - px;
+    const dy = pts[i].y - py;
+    const x = cx + (dx * cos + dy * sin) * zoom;
+    const y = cy + (-dx * sin + dy * cos) * zoom;
+    d += (i === lo ? 'M ' : ' L ') + x.toFixed(1) + ' ' + y.toFixed(1);
+  }
+  if (hi - lo + 1 > 2) d += ' Z';
+  return d;
+}
 
 // Per-cache paint guards so the 60 Hz loop does not rebuild the timing tower
 // or SVG minimap every frame. Maps/leaderboard run at 20 Hz / 10 Hz max.
@@ -191,20 +248,20 @@ export function applyTelemetryToDom(
   incoming: Partial<TelemetryData>,
   now = 0
 ): TelemetryData {
-  // Shallow-merge incoming telemetry onto previous snapshot so partial Strada packets work cleanly
-  const prev = cache.lastTelemetry;
-  const data: TelemetryData = {
-    ...prev,
-    ...incoming,
-    tires: incoming.tires ? { ...prev.tires, ...incoming.tires } : prev.tires,
-    assists: incoming.assists
-      ? { ...(prev.assists ?? { tcs: true, abs: true, asm: true }), ...incoming.assists }
-      : prev.assists,
-    playerPos: incoming.playerPos
-      ? { ...prev.playerPos, ...incoming.playerPos }
-      : prev.playerPos,
-  };
-  cache.lastTelemetry = data;
+  // Shallow-merge incoming telemetry onto the previous snapshot in place so the
+  // 60 Hz path allocates nothing for the top-level packet or its sub-objects.
+  const data = cache.lastTelemetry;
+  for (const key in incoming) {
+    (data as unknown as Record<string, unknown>)[key] = (
+      incoming as unknown as Record<string, unknown>
+    )[key];
+  }
+  if (incoming.tires) Object.assign(data.tires, incoming.tires);
+  if (incoming.assists) {
+    if (data.assists) Object.assign(data.assists, incoming.assists);
+    else data.assists = { ...incoming.assists };
+  }
+  if (incoming.playerPos) Object.assign(data.playerPos, incoming.playerPos);
   const paintGuard = throttleFor(cache);
   const mapDue = !now || now - paintGuard.map >= 50;
 
@@ -409,8 +466,10 @@ export function applyTelemetryToDom(
       const zoom = 3.1;
       const cx = 70;
       const cy = 62;
-      const transformed = pts.map((p) => worldToHeadingUp(p, data.playerPos, zoom, cx, cy));
-      const mfdD = buildSvgPath(transformed, true);
+      // The heading-up MFD window shows roughly a 23 m radius around the car.
+      // Transform and stringify only the contiguous track span within 600 m
+      // (a few dozen points) instead of all ~2,400 track points every 50 ms.
+      const mfdD = buildMfdPath(pts, data.playerPos, zoom, cx, cy);
       setAttr(refs.mfdRoadOutline, 'd', mfdD);
       setAttr(refs.mfdRoadPath, 'd', mfdD);
 

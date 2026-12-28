@@ -464,7 +464,12 @@ export class Renderer {
       const offset=i*CHUNK-d
       g.visible=offset<ahead&&offset+CHUNK> -back
       const {panel,farCount,works,worksCount,bankDepth}=g.userData
-      if(bankDepth)bankDepth.visible=g.visible&&g.getObjectByName("hill")?.visible&&offset>=-223&&offset<203
+      if(bankDepth){
+        // Resolve the hill mesh once per chunk instead of walking the
+        // subtree on every visible() call (main, shadow, probe and mirror).
+        const hill=g.userData.hill??=g.getObjectByName("hill")
+        bankDepth.visible=g.visible&&hill?.visible&&offset>=-223&&offset<203
+      }
       const far=this.integrated&&Math.abs(offset+40)>70||offset>71*this.view.verge||offset< -153*this.view.verge
       if(g.visible&&panel)panel.drawRange.count=far?farCount:Infinity
       if(g.visible&&works){
@@ -550,7 +555,7 @@ export class Renderer {
       }
       if(!car){
         const index=fleetKey(t)
-        car=partner||this.standby[index].pop()||new Motor(this.trafficData[index],this.u,common,t.tint)
+        car=partner||this.standby[index].pop()||new Motor(this.trafficData[index],this.u,common,t.tint,undefined,{instancedWheels:true})
         car.compactWheels=this.integrated
         car.setPaint(t.tint)
         car.traverse(o=>o.layers.set(5))
@@ -568,6 +573,9 @@ export class Renderer {
         car.updateAero?.({time:t.time,vel:t.speed,brake:t.brake,ride:t.visualRide})
       }
       car.poseTraffic(t,this.u.lampsOn.value,shutter)
+      // Wheels are only a couple of pixels wide beyond ~85 m; skip their
+      // instanced draw (and triangles) for distant traffic.
+      if(car.wheelInst)car.wheelInst.visible=Math.abs(t.d-s.d)<85
       car.updateMatrixWorld()
       if(count<lights.length){
         this.localCars[count]=car
@@ -794,12 +802,23 @@ export class Renderer {
       Math.abs(this.mirrorMark-d),Math.abs(s.yaw-this.mirrorYaw),Math.abs(this.probeMark-d),
       this.frame-this.roadFrame,this.frame-this.paintFrame)
     const now=performance.now()
-    if(this.force||(schedule&2)&&(!this.integrated||now-(this.lastProbe??-Infinity)>=50)){
+    // Shared-memory iGPUs refresh the probe cube and wet-road mirror at 15 Hz
+    // and never in the same frame: a single frame carrying main scene, mirror
+    // and probe work used to overrun the 16.7 ms budget and drop a vblank.
+    const gap=this.integrated?66:50
+    let probeDue=this.force||((schedule&2)!==0&&(!this.integrated||now-(this.lastProbe??-Infinity)>=gap))
+    let wetDue=reframe||((schedule&1)!==0&&this.u.damp.value>.001&&(!this.integrated||now-(this.lastWet??-Infinity)>=gap))
+    if(this.integrated&&probeDue&&wetDue&&!this.force&&!reframe){
+      // Wet roads matter more than the body-colour probe; take turns. The
+      // probe stays due and runs on the next frame (mirror is then on cooldown).
+      probeDue=false
+    }
+    if(probeDue){
       this.lastProbe=now
       this.reflections(d)
       this.paintFrame=this.frame
     }
-    if(reframe||(schedule&1)&&this.u.damp.value>.001&&(!this.integrated||now-(this.lastWet??-Infinity)>=50)){
+    if(wetDue){
       this.lastWet=now
       this.roadFrame=this.frame
       this.mirror(d)

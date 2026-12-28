@@ -33,9 +33,13 @@ export class RaceFlow{
     this.labels=Array.from({length:16},(_,i)=>{
       const el=element('div',this.layer,'rr-label')
       el.hidden=true
+      // Three solid flag stripes instead of a hard-stop linear-gradient: the
+      // first gradient rasterized on the cold compositor forces a ~200 ms
+      // Skia Graphite pipeline compile right at "GO!", while solid stripes
+      // hit the already-warm solid-fill pipeline.
       const flag=colours[i%4].split(',')
-      const stripes=flag.map((c,j)=>c+' '+j*33.333+'% '+(j+1)*33.334+'%').join(',')
-      el.innerHTML='<b></b><i style="background:linear-gradient('+(i%4===2?180:90)+'deg,'+stripes+')"></i><span></span>'
+      const stripes=flag.map(c=>'<i style="background:'+c+'"></i>').join('')
+      el.innerHTML='<b></b><span class="rr-flag">'+stripes+'</span><span></span>'
       return el
     })
     this._sx=new Float64Array(16)
@@ -190,10 +194,15 @@ export class RaceFlow{
       }
       if(!show){el.hidden=true;continue}
       this._sx[count]=(1+v.x)*innerWidth*.5
-      this._sy[count]=(1-v.y)*innerHeight*.5
+      this._sy[count]=(1+v.y)*innerHeight*.5
       this._sd[count]=dist
       this._order[count]=i
-      this._rank[count]=t.place||r.order.find(row=>row.car===t)?.place||1
+      let rank=t.place
+      if(!rank&&r.order)for(let m=0;m<r.order.length;m++){
+        const row=r.order[m]
+        if(row.car===t){rank=row.place;break}
+      }
+      this._rank[count]=rank||1
       count++
     }
     // Keep only the 4 closest cars ahead/nearby (insertion sort, no alloc).
@@ -229,8 +238,10 @@ export class RaceFlow{
       el.classList.toggle('wrecked',!!t.wrecked)
       const pos=this._rank[k]
       if(el.rank!==pos){el.rank=pos;el.firstChild.textContent=pos}
-      el.style.opacity=Math.min(1,(180-this._sd[k])/45)
-      el.style.transform='translate('+this._sx[k].toFixed(1)+'px,'+this._sy[k].toFixed(1)+'px) translate(-50%,-100%) scale('+Math.max(.68,1-this._sd[k]*.002).toFixed(2)+')'
+      const op=Math.min(1,(180-this._sd[k])/45)
+      if(el._op!==op){el._op=op;el.style.opacity=op}
+      const tf='translate('+this._sx[k].toFixed(1)+'px,'+this._sy[k].toFixed(1)+'px) translate(-50%,-100%) scale('+Math.max(.68,1-this._sd[k]*.002).toFixed(2)+')'
+      if(el._tf!==tf){el._tf=tf;el.style.transform=tf}
     }
   }
   finish(){

@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@400;500;600;700&display=swap');
+/* GT7 HUD webfonts are self-hosted (src/fonts.css) and injected by boot.js
+   after the first playable frame, so they never delay the loading screen. */
 
 :root {
   --font-orbitron: 'Orbitron', 'Eurostile', 'Bank Gothic', sans-serif;

@@ -1,0 +1,403 @@
+{
+  "label": "after",
+  "runs": 3,
+  "median": {
+    "label": "after",
+    "windowMs": 18027.9,
+    "frames": 1077,
+    "avgFps": 59.77,
+    "low1Fps": 59.52,
+    "low1MeanFps": 46.85,
+    "avgFrameMs": 16.73,
+    "p50FrameMs": 16.7,
+    "p95FrameMs": 16.8,
+    "p99FrameMs": 16.8,
+    "maxFrameMs": 50.1,
+    "stuttersOver33ms": 1,
+    "stuttersOver50ms": 1,
+    "hangsOver100ms": 0,
+    "physicsMs": 0.176,
+    "physicsP95Ms": 0.3,
+    "physicsMaxMs": 2,
+    "renderMs": 2.664,
+    "renderP95Ms": 4.9,
+    "renderMaxMs": 11.9,
+    "drawCalls": 84.1,
+    "drawCallsMax": 95,
+    "triangles": 253073,
+    "trianglesMax": 322540,
+    "geometries": 107.4,
+    "textures": 46,
+    "jsHeapStartMB": 165.43,
+    "jsHeapEndMB": 165.09,
+    "jsHeapDeltaMB": -0.34,
+    "jsHeapPeakMB": 189.58,
+    "initialLoadMs": 11679,
+    "readyToGoMs": 5582,
+    "autoScaleMin": 1,
+    "autoScaleAvg": 1,
+    "autoScaleMax": 1,
+    "canvasMin": "1280x720",
+    "canvasMax": "1280x720",
+    "engine": "WASM",
+    "gpu": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "speedKmhEnd": 151.2,
+    "distanceEndM": 647.9,
+    "car": "Corsa 6S",
+    "rivals": 10,
+    "stalls": [
+      {
+        "atMs": 1835,
+        "dtMs": 33.4,
+        "renderMs": 2.2,
+        "physicsMs": 0.3,
+        "calls": 93
+      },
+      {
+        "atMs": 1869,
+        "dtMs": 33.4,
+        "renderMs": 2.7,
+        "physicsMs": 0.5,
+        "calls": 84
+      },
+      {
+        "atMs": 1852,
+        "dtMs": 33.3,
+        "renderMs": 2.1,
+        "physicsMs": 0.2,
+        "calls": 89
+      },
+      {
+        "atMs": 1885,
+        "dtMs": 66.8,
+        "renderMs": 2.6,
+        "physicsMs": 0.3,
+        "calls": 90
+      },
+      {
+        "atMs": 1869,
+        "dtMs": 33.4,
+        "renderMs": 2.1,
+        "physicsMs": 0.2,
+        "calls": 90
+      },
+      {
+        "atMs": 1902,
+        "dtMs": 50.1,
+        "renderMs": 1.8,
+        "physicsMs": 0.2,
+        "calls": 84
+      }
+    ],
+    "longTasks": [],
+    "pageErrors": [],
+    "distBytes": 96483961,
+    "distFiles": 82,
+    "jsBundle": {
+      "file": "assets\\index-VFFh5Qt7.js",
+      "raw": 2228837,
+      "gzip": 729451
+    },
+    "jsTotalRaw": 2240562,
+    "jsTotalGzip": 732265,
+    "cssBundle": {
+      "file": "assets\\index-_Ychu-b9.css",
+      "raw": 92210,
+      "gzip": 21475
+    },
+    "wasm": {
+      "file": "wasm\\racing_royale_core_bg.wasm",
+      "raw": 94947,
+      "gzip": 42206
+    },
+    "wasmSource": {
+      "file": "public\\wasm\\racing_royale_core_bg.wasm",
+      "raw": 94947,
+      "gzip": 42206
+    },
+    "wallMs": 37306,
+    "timing": {
+      "loadMs": 11679,
+      "readyToGoMs": 5580
+    },
+    "runs": 3
+  },
+  "results": [
+    {
+      "label": "after",
+      "windowMs": 18020.2,
+      "frames": 1078,
+      "avgFps": 59.83,
+      "low1Fps": 59.52,
+      "low1MeanFps": 50.37,
+      "avgFrameMs": 16.71,
+      "p50FrameMs": 16.7,
+      "p95FrameMs": 16.8,
+      "p99FrameMs": 16.8,
+      "maxFrameMs": 33.4,
+      "stuttersOver33ms": 1,
+      "stuttersOver50ms": 0,
+      "hangsOver100ms": 0,
+      "physicsMs": 0.176,
+      "physicsP95Ms": 0.3,
+      "physicsMaxMs": 1.9,
+      "renderMs": 2.58,
+      "renderP95Ms": 4.9,
+      "renderMaxMs": 10.2,
+      "drawCalls": 84.2,
+      "drawCallsMax": 95,
+      "triangles": 253034,
+      "trianglesMax": 322916,
+      "geometries": 107.4,
+      "textures": 46,
+      "jsHeapStartMB": 164.18,
+      "jsHeapEndMB": 171.21,
+      "jsHeapDeltaMB": 7.03,
+      "jsHeapPeakMB": 192.64,
+      "initialLoadMs": 11457,
+      "readyToGoMs": 5593,
+      "autoScaleMin": 1,
+      "autoScaleAvg": 1,
+      "autoScaleMax": 1,
+      "canvasMin": "1280x720",
+      "canvasMax": "1280x720",
+      "engine": "WASM",
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "speedKmhEnd": 151.2,
+      "distanceEndM": 648.3,
+      "car": "Corsa 6S",
+      "rivals": 10,
+      "stalls": [
+        {
+          "atMs": 1835,
+          "dtMs": 33.4,
+          "renderMs": 2.2,
+          "physicsMs": 0.3,
+          "calls": 93
+        },
+        {
+          "atMs": 1869,
+          "dtMs": 33.4,
+          "renderMs": 2.7,
+          "physicsMs": 0.5,
+          "calls": 84
+        }
+      ],
+      "longTasks": [],
+      "pageErrors": [],
+      "distBytes": 96483961,
+      "distFiles": 82,
+      "jsBundle": {
+        "file": "assets\\index-VFFh5Qt7.js",
+        "raw": 2228837,
+        "gzip": 729451
+      },
+      "jsTotalRaw": 2240562,
+      "jsTotalGzip": 732265,
+      "cssBundle": {
+        "file": "assets\\index-_Ychu-b9.css",
+        "raw": 92210,
+        "gzip": 21475
+      },
+      "wasm": {
+        "file": "wasm\\racing_royale_core_bg.wasm",
+        "raw": 94947,
+        "gzip": 42206
+      },
+      "wasmSource": {
+        "file": "public\\wasm\\racing_royale_core_bg.wasm",
+        "raw": 94947,
+        "gzip": 42206
+      },
+      "wallMs": 37081,
+      "timing": {
+        "loadMs": 11457,
+        "readyToGoMs": 5593
+      }
+    },
+    {
+      "label": "after",
+      "windowMs": 18013.3,
+      "frames": 1075,
+      "avgFps": 59.72,
+      "low1Fps": 59.52,
+      "low1MeanFps": 43.56,
+      "avgFrameMs": 16.75,
+      "p50FrameMs": 16.7,
+      "p95FrameMs": 16.8,
+      "p99FrameMs": 16.8,
+      "maxFrameMs": 66.8,
+      "stuttersOver33ms": 1,
+      "stuttersOver50ms": 1,
+      "hangsOver100ms": 0,
+      "physicsMs": 0.175,
+      "physicsP95Ms": 0.3,
+      "physicsMaxMs": 3,
+      "renderMs": 2.664,
+      "renderP95Ms": 4.7,
+      "renderMaxMs": 11.9,
+      "drawCalls": 84.1,
+      "drawCallsMax": 95,
+      "triangles": 253095,
+      "trianglesMax": 322540,
+      "geometries": 107.4,
+      "textures": 46,
+      "jsHeapStartMB": 165.43,
+      "jsHeapEndMB": 165.09,
+      "jsHeapDeltaMB": -0.34,
+      "jsHeapPeakMB": 189.58,
+      "initialLoadMs": 12510,
+      "readyToGoMs": 5582,
+      "autoScaleMin": 1,
+      "autoScaleAvg": 1,
+      "autoScaleMax": 1,
+      "canvasMin": "1280x720",
+      "canvasMax": "1280x720",
+      "engine": "WASM",
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "speedKmhEnd": 151.1,
+      "distanceEndM": 647.2,
+      "car": "Corsa 6S",
+      "rivals": 10,
+      "stalls": [
+        {
+          "atMs": 1852,
+          "dtMs": 33.3,
+          "renderMs": 2.1,
+          "physicsMs": 0.2,
+          "calls": 89
+        },
+        {
+          "atMs": 1885,
+          "dtMs": 66.8,
+          "renderMs": 2.6,
+          "physicsMs": 0.3,
+          "calls": 90
+        }
+      ],
+      "longTasks": [],
+      "pageErrors": [],
+      "distBytes": 96483961,
+      "distFiles": 82,
+      "jsBundle": {
+        "file": "assets\\index-VFFh5Qt7.js",
+        "raw": 2228837,
+        "gzip": 729451
+      },
+      "jsTotalRaw": 2240562,
+      "jsTotalGzip": 732265,
+      "cssBundle": {
+        "file": "assets\\index-_Ychu-b9.css",
+        "raw": 92210,
+        "gzip": 21475
+      },
+      "wasm": {
+        "file": "wasm\\racing_royale_core_bg.wasm",
+        "raw": 94947,
+        "gzip": 42206
+      },
+      "wasmSource": {
+        "file": "public\\wasm\\racing_royale_core_bg.wasm",
+        "raw": 94947,
+        "gzip": 42206
+      },
+      "wallMs": 38043,
+      "timing": {
+        "loadMs": 12510,
+        "readyToGoMs": 5582
+      }
+    },
+    {
+      "label": "after",
+      "windowMs": 18027.9,
+      "frames": 1077,
+      "avgFps": 59.77,
+      "low1Fps": 59.52,
+      "low1MeanFps": 46.85,
+      "avgFrameMs": 16.73,
+      "p50FrameMs": 16.7,
+      "p95FrameMs": 16.8,
+      "p99FrameMs": 16.8,
+      "maxFrameMs": 50.1,
+      "stuttersOver33ms": 1,
+      "stuttersOver50ms": 1,
+      "hangsOver100ms": 0,
+      "physicsMs": 0.18,
+      "physicsP95Ms": 0.3,
+      "physicsMaxMs": 2,
+      "renderMs": 2.664,
+      "renderP95Ms": 5,
+      "renderMaxMs": 12.1,
+      "drawCalls": 84.1,
+      "drawCallsMax": 95,
+      "triangles": 253073,
+      "trianglesMax": 319869,
+      "geometries": 107.4,
+      "textures": 46,
+      "jsHeapStartMB": 174.04,
+      "jsHeapEndMB": 160.07,
+      "jsHeapDeltaMB": -13.97,
+      "jsHeapPeakMB": 189.56,
+      "initialLoadMs": 11679,
+      "readyToGoMs": 5580,
+      "autoScaleMin": 1,
+      "autoScaleAvg": 1,
+      "autoScaleMax": 1,
+      "canvasMin": "1280x720",
+      "canvasMax": "1280x720",
+      "engine": "WASM",
+      "gpu": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "speedKmhEnd": 151.2,
+      "distanceEndM": 647.9,
+      "car": "Corsa 6S",
+      "rivals": 10,
+      "stalls": [
+        {
+          "atMs": 1869,
+          "dtMs": 33.4,
+          "renderMs": 2.1,
+          "physicsMs": 0.2,
+          "calls": 90
+        },
+        {
+          "atMs": 1902,
+          "dtMs": 50.1,
+          "renderMs": 1.8,
+          "physicsMs": 0.2,
+          "calls": 84
+        }
+      ],
+      "longTasks": [],
+      "pageErrors": [],
+      "distBytes": 96483961,
+      "distFiles": 82,
+      "jsBundle": {
+        "file": "assets\\index-VFFh5Qt7.js",
+        "raw": 2228837,
+        "gzip": 729451
+      },
+      "jsTotalRaw": 2240562,
+      "jsTotalGzip": 732265,
+      "cssBundle": {
+        "file": "assets\\index-_Ychu-b9.css",
+        "raw": 92210,
+        "gzip": 21475
+      },
+      "wasm": {
+        "file": "wasm\\racing_royale_core_bg.wasm",
+        "raw": 94947,
+        "gzip": 42206
+      },
+      "wasmSource": {
+        "file": "public\\wasm\\racing_royale_core_bg.wasm",
+        "raw": 94947,
+        "gzip": 42206
+      },
+      "wallMs": 37306,
+      "timing": {
+        "loadMs": 11679,
+        "readyToGoMs": 5580
+      }
+    }
+  ]
+}

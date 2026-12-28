@@ -109,7 +109,10 @@ export class Strada {
     report(.97,'Ready at Lago di Sera')
     game.draw(this.state,0,null,true)
     this.samples=1;this.dirty=false
-    this.hud.update(this.state,performance.now(),0)
+    // The React GT7 HUD replaces the classic DOM instruments. When it is
+    // mounted, skip the hidden legacy HUD's per-frame DOM and map-canvas work.
+    this.gt7Hud=!staging&&!!document.getElementById('gt7-hud-root')?.childElementCount
+    if(!this.gt7Hud)this.hud.update(this.state,performance.now(),0)
     report(1,'Ready at Lago di Sera')
     this.hud.root.hidden=staging&&!params.has('hud')
     if(staging)loader.hidden=true
@@ -118,6 +121,7 @@ export class Strada {
       setTimeout(()=>loader.hidden=true,470)
     }
     this.ready=true
+    if(typeof window!=='undefined')dispatchEvent(new Event('rr-ready'))
     syncGt7Hud(this)
     this.duo.ready()
     if(!staging&&!this.state.pair&&!this.menu.page){
@@ -479,12 +483,12 @@ export class Strada {
       this.audio.update(s)
       if(!this.hud.root.hidden){
         if(s.pair&&now>=this.hud.nextMap)this.hud.peer(this.duo.status())
-        this.hud.update(s,now,this.fps)
+        if(!this.gt7Hud)this.hud.update(s,now,this.fps)
       }
     }else{
       if(!this.menu.page&&this.dirty){
         this.audio.update(s)
-        if(!this.hud.root.hidden)this.hud.update(s,now,0)
+        if(!this.hud.root.hidden&&!this.gt7Hud)this.hud.update(s,now,0)
       }
       this.hud.expire(now)
       if(!this.dirty){

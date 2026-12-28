@@ -78,6 +78,16 @@ function tireLife(s, i) {
   return clamp(100 * (1 - wear), 0, 100);
 }
 
+// Reused packet objects: the HUD bridge runs every presented frame and only
+// reads these values synchronously, so mutating one packet avoids allocating
+// a dozen short-lived objects per frame.
+const packet={assists:{tcs:true,tcsActive:false,abs:true,absActive:false,asm:true,asmActive:false,countersteer:false,brakeBalance:0,fuelMap:1},
+  tires:{flTemp:0,frTemp:0,rlTemp:0,rrTemp:0,fl:100,fr:100,rl:100,rr:100,compound:'RH'},
+  playerPos:{x:0,y:0,heading:0}};
+const emptyRivals=[];
+const soloBoard=[{position:1,name:'You',country:PLAYER_COUNTRY,gapSec:0,isPlayer:true}];
+const placesScratch=new Map();
+
 function buildLeaderboard(s) {
   const race = s.competing ? s.race : null;
   if (race?.order?.length) {
@@ -100,16 +110,17 @@ function buildLeaderboard(s) {
     }
     return list
   }
-  return [{ position: 1, name: 'You', country: PLAYER_COUNTRY, gapSec: 0, isPlayer: true }];
+  return soloBoard;
 }
 
 function buildRivals(s) {
-  const rivals = s.race ? (s.race.markers ??= []) : [];
+  const rivals = s.race ? (s.race.markers ??= []) : emptyRivals;
   rivals.length=0;
   const race = s.competing ? s.race : null;
-  const places = race?.slots ? null : new Map();
-  if (places && race?.order) {
-    for (const row of race.order) if (row.car) places.set(row.car, row.place);
+  const places = race?.slots ? null : placesScratch;
+  if (places) {
+    places.clear();
+    if (race?.order) for (const row of race.order) if (row.car) places.set(row.car, row.place);
   }
   const traffic = s.traffic || [];
   for (let i = 0; i < traffic.length; i++) {
@@ -183,81 +194,73 @@ export function buildGt7Telemetry(app) {
   const playerGapSec = race ? (race.player?.gapSec ?? Math.max(0, race.gap || 0) / speedForGap) : null;
 
   const tour = s.assist === 'tour';
-  const assists = {
-    tcs: true,
-    tcsActive: (s.tcs || 0) > 0.14 || throttle>.5&&s.slip>.35,
-    abs: true,
-    absActive: (s.abs || 0) > 0.14 || brake>.8&&s.vel>8,
-    asm: tour,
-    asmActive: (s.hand>.12&&s.slip>.18)||tour && (Math.abs(s.yaw || 0) > 0.12 || Math.abs(s.sideVel || 0) > 1.2),
-    countersteer: false,
-    brakeBalance: clamp(Math.round((0.5 - (setup[s.carId]?.brakes ?? 0.6)) * 10), -5, 5),
-    fuelMap: 1,
-  };
+  const assists = packet.assists;
+  assists.tcs = true;
+  assists.tcsActive = (s.tcs || 0) > 0.14 || throttle>.5&&s.slip>.35;
+  assists.abs = true;
+  assists.absActive = (s.abs || 0) > 0.14 || brake>.8&&s.vel>8;
+  assists.asm = tour;
+  assists.asmActive = (s.hand>.12&&s.slip>.18)||tour && (Math.abs(s.yaw || 0) > 0.12 || Math.abs(s.sideVel || 0) > 1.2);
+  assists.countersteer = false;
+  assists.brakeBalance = clamp(Math.round((0.5 - (setup[s.carId]?.brakes ?? 0.6)) * 10), -5, 5);
+  assists.fuelMap = 1;
 
-  const compound = rain > 0.3 ? 'W' : wetness > 0.7 ? 'IM' : 'RH';
-  const tires = {
-    flTemp:tireStress(s,0), frTemp:tireStress(s,1),
-    rlTemp:tireStress(s,2), rrTemp:tireStress(s,3),
-    fl: tireLife(s, 0),
-    fr: tireLife(s, 1),
-    rl: tireLife(s, 2),
-    rr: tireLife(s, 3),
-    compound,
-  };
+  const tires = packet.tires;
+  tires.compound = rain > 0.3 ? 'W' : wetness > 0.7 ? 'IM' : 'RH';
+  tires.flTemp = tireStress(s,0); tires.frTemp = tireStress(s,1);
+  tires.rlTemp = tireStress(s,2); tires.rrTemp = tireStress(s,3);
+  tires.fl = tireLife(s, 0);
+  tires.fr = tireLife(s, 1);
+  tires.rl = tireLife(s, 2);
+  tires.rr = tireLife(s, 3);
 
   const player = roadXZ(d, s.l || 0);
-  const playerPos = {
-    x: round1(player.x),
-    y: round1(player.z),
-    heading: norm((headingAt(d) + (s.yaw || 0)) * RAD),
-  };
+  const playerPos = packet.playerPos;
+  playerPos.x = round1(player.x);
+  playerPos.y = round1(player.z);
+  playerPos.heading = norm((headingAt(d) + (s.yaw || 0)) * RAD);
 
-  return {
-    speedKmh: s.kmh || 0,
-    rpm: s.rpm || 0,
-    maxRpm,
-    redlineRpm: maxRpm * 0.92,
-    gear,
-    suggestedGear: race?.suggested || 0,
-    takedowns: s.takedowns || 0,
-    takedownName: s.takedownUntil && s.time < s.takedownUntil ? (s.takedownName || '') : '',
-    transmission,
-    throttle,
-    brake,
-    boostKpa,
-    fuelPct,
-    odometerKm,
-    position: race ? race.place : 1,
-    totalCars: race ? race.total : 1,
-    lap,
-    totalLaps,
-    lapTimeMs,
-    totalTimeMs: Math.max(0, (s.time || 0) * 1000),
-    lastLapMs: lastSplit != null ? lastSplit * 1000 : null,
-    bestLapMs: bestSplit != null ? bestSplit * 1000 : null,
-    historyLap: splits.length || lap,
-    windSpeedMs,
-    windAngleDeg,
-    trackTempC,
-    airTempC,
-    surfaceWetPct,
-    turnLeft: steer < -0.055,
-    turnRight: steer > 0.055,
-    gapAboveSec,
-    gapBelowSec,
-    playerGapSec,
-    fuelLapsRemaining,
-    tires,
-    assists,
-    leaderboard: buildLeaderboard(s),
-    trackPoints: trackPoints(race?.finish??LENGTH),
-    remaining: race ? Math.max(0,race.finish-d):undefined,
-    progressPct: race ? clamp(100*d/race.finish,0,100):undefined,
-    steering:clamp(steer/(setup[s.carId]?.lock||.48),-1,1),
-    playerPos,
-    rivals: buildRivals(s),
-  };
+  packet.speedKmh = s.kmh || 0;
+  packet.rpm = s.rpm || 0;
+  packet.maxRpm = maxRpm;
+  packet.redlineRpm = maxRpm * 0.92;
+  packet.gear = gear;
+  packet.suggestedGear = race?.suggested || 0;
+  packet.takedowns = s.takedowns || 0;
+  packet.takedownName = s.takedownUntil && s.time < s.takedownUntil ? (s.takedownName || '') : '';
+  packet.transmission = transmission;
+  packet.throttle = throttle;
+  packet.brake = brake;
+  packet.boostKpa = boostKpa;
+  packet.fuelPct = fuelPct;
+  packet.odometerKm = odometerKm;
+  packet.position = race ? race.place : 1;
+  packet.totalCars = race ? race.total : 1;
+  packet.lap = lap;
+  packet.totalLaps = totalLaps;
+  packet.lapTimeMs = lapTimeMs;
+  packet.totalTimeMs = Math.max(0, (s.time || 0) * 1000);
+  packet.lastLapMs = lastSplit != null ? lastSplit * 1000 : null;
+  packet.bestLapMs = bestSplit != null ? bestSplit * 1000 : null;
+  packet.historyLap = splits.length || lap;
+  packet.windSpeedMs = windSpeedMs;
+  packet.windAngleDeg = windAngleDeg;
+  packet.trackTempC = trackTempC;
+  packet.airTempC = airTempC;
+  packet.surfaceWetPct = surfaceWetPct;
+  packet.turnLeft = steer < -0.055;
+  packet.turnRight = steer > 0.055;
+  packet.gapAboveSec = gapAboveSec;
+  packet.gapBelowSec = gapBelowSec;
+  packet.playerGapSec = playerGapSec;
+  packet.fuelLapsRemaining = fuelLapsRemaining;
+  packet.leaderboard = buildLeaderboard(s);
+  packet.trackPoints = trackPoints(race?.finish ?? LENGTH);
+  packet.remaining = race ? Math.max(0, race.finish - d) : undefined;
+  packet.progressPct = race ? clamp(100 * d / race.finish, 0, 100) : undefined;
+  packet.steering = clamp(steer / (setup[s.carId]?.lock || .48), -1, 1);
+  packet.rivals = buildRivals(s);
+  return packet;
 }
 
 export function syncGt7Hud(app) {
@@ -269,7 +272,7 @@ export function syncGt7Hud(app) {
   // Hide the in-game HUD completely behind Start, Pause/Restart, Menus and
   // Post-Race Results so menu text never collides with timers or leaderboard.
   if (typeof document !== 'undefined') {
-    const host = document.getElementById('gt7-hud-root');
+    const host = bridge.host ??= document.getElementById('gt7-hud-root');
     const blocked = !app.ready || !!app.menu?.page || !!app.flow?.dialog?.open;
     if (host && bridge.blocked !== blocked) {
       bridge.blocked = blocked;
