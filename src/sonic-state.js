@@ -152,7 +152,9 @@ export class SonicState{
     p[6]=s.scrape
     p[7]=s.curb
     p[8]=s.contact?.side||Math.sign(s.l)
-    p[9]=smooth(1,.77,fraction)*smooth(.03,.59,fraction)
+    const elapsed=s.shiftLength-s.shift
+    p[9]=s.downshift?smooth(1,.77,fraction)*smooth(.03,.59,fraction):
+      fraction>0?smooth(0,.012,elapsed)*smooth(.06,.035,elapsed):0
     p[10]=s.wrecked?0:1
     p[11]=s.bodyWear
     p[12]=s.abs

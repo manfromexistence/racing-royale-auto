@@ -288,6 +288,7 @@ class StreetBlock {
   }
   prepare(kit,near,deadline){
     if(!this.staging||this.staging.near!==near){
+      this.staging?.ready?.dispose()
       this.staging={near,work:this.assemble(kit,near),ready:null}
     }
     const job=this.staging
@@ -594,10 +595,12 @@ export async function loadVillages(u,renderer,images){
   const root=new T.Group()
   root.name='Case di lago'
   let last=-Infinity,warming=false
-  function update(d){
+  function update(d,budget){
     if(!warming&&Math.abs(d-last)<.71)return
     last=d
-    const sight=clamp(u.sight.value,350,1420)
+    const sight=clamp(u.sight.value,280,1420)
+    const deadline=budget?performance.now()+.75:Infinity
+    let deferred=false
     let next=null,lod=false,need=Infinity
     for(const b of blocks){
       const behind=d-b.end
@@ -605,7 +608,15 @@ export async function loadVillages(u,renderer,images){
       if(dist>sight+171||behind>317){b.dispose();continue}
       const near=dist<109||(b.near&&dist<206)
       const visible=dist<sight&&behind<206
-      if(visible&&(!b.mesh||b.near!==near))b.activate(kit,material,near,root)
+      if(visible&&(!b.mesh||b.near!==near)){
+        if(budget&&(!budget.left||performance.now()>=deadline||!b.prepare(kit,near,deadline))){
+          deferred=true
+          if(b.mesh)b.mesh.visible=true
+          continue
+        }
+        if(budget)budget.left--
+        b.activate(kit,material,near,root)
+      }
       if(b.mesh)b.mesh.visible=visible
       // Only assemble one future block at a time. This leaves 100 m of
       // lead-in for high detail and 170 m for the coarse silhouette.
@@ -614,7 +625,7 @@ export async function loadVillages(u,renderer,images){
       const due=dist-(b.mesh?109:behind>0?206:sight)
       if(due<need){next=b;need=due;lod=!!b.mesh}
     }
-    warming=!!next
+    warming=deferred||!!next
     if(next)next.prepare(kit,lod,performance.now()+.46)
   }
   function dispose(){

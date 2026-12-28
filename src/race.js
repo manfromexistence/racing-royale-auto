@@ -17,6 +17,7 @@ export const raceGrid=[
 // Reaction time in s, throttle limit, cornering and braking acceleration
 // in m/s², terminal speed in m/s. Pace depends only on the driver, road,
 // surface and car. A slower player doesn't slow a clear road ahead.
+const extraNames=['R. Park','F. Vogel','L. Ortiz','D. King','T. Sato','V. Costa','P. Roy','E. Lange','H. Kim','K. Ito','J. Moore']
 const drivers=[
   {reaction:.24,power:.693,grip:7.18,brake:5.11,top:48.6,phase:1.6},
   {reaction:.17,power:.757,grip:7.37,brake:5.36,top:48.1,phase:5.8},
@@ -39,9 +40,10 @@ function weather(s,t){
 // as Drive. The speed alias exposes the ordinary traffic collision API.
 class Opponent {
   constructor(s,i,level){
-    const driver=this.driver=drivers[i]
-    const entry=raceGrid[i]
-    this.name=entry.name
+    const driver=this.driver=drivers[i%drivers.length]
+    const entry=raceGrid[i%raceGrid.length]
+    this.country=['IT','FR','DE','BE'][i%4]
+    this.name=extraNames[i-5]||entry.name
     this.grid=i+1
     this.variant=this.id=this.carId=entry.carId
     this.tint=entry.tint
@@ -88,14 +90,26 @@ export function resetRace(s){
   const order=[]
   s.traffic=[]
   s.l=1.67
-  for(let i=0;i<raceGrid.length;i++){
+  const count=clamp(s.rivalCount||5,1,16)
+  const grid=s.rivalCount?Math.ceil(count/2)+1:6
+  if(s.rivalCount){
+    s.d=(count+1-grid)*6
+    s.l=grid%2?-1.67:1.67
+  }
+  for(let i=0;i<count;i++){
     const t=new Opponent(s,i,level)
+    if(s.rivalCount){
+      t.grid=i+1+(i>=grid-1?1:0)
+      t.side=t.grid%2?-1:1
+      t.l=t.targetLane=t.lane=t.side*1.67
+      t.d=t.before=(count+1-t.grid)*6
+    }
     s.traffic.push(t)
     order.push(entry(t.name,t.grid,t.id,t.tint,t.d,t))
   }
-  const player=entry('You',6,s.carId,null,s.d,null)
-  order.push(player)
-  s.race={order,player,difficulty:level,total:order.length,place:order.length,
+  const player=entry('You',grid,s.carId,null,s.d,null)
+  order.splice(grid-1,0,player)
+  s.race={finish:s.rivalCount?4000:LENGTH,order,player,difficulty:level,total:order.length,place:grid,
     gap:order[0].d-s.d,ahead:0,behind:null,leaderGapTime:null,elapsed:0,nextPlan:0}
 }
 
@@ -276,6 +290,11 @@ function visible(s){
 
 export function stepRace(s,dt){
   const r=s.race
+  if(s.packEngine?.wasm.pack_rank&&s.rivalCount){
+    if(!r.slots)initPack(s)
+    if(dt&&s.started)advancePack(s,dt)
+    return
+  }
   if(!s.started||!dt){
     if(!dt)standings(s)
     visible(s)
@@ -311,9 +330,9 @@ export function stepRace(s,dt){
   visible(s)
 }
 
-function crossing(body,from,start,dt){
+function crossing(body,from,start,dt,finish){
   const speed=max(.01,leadingSpeed(body)/(1-body.l*curve(from)))
-  return start+clamp((LENGTH-from)/speed,0,dt)
+  return start+clamp((finish-from)/speed,0,dt)
 }
 
 function byPlace(a,b){
@@ -326,7 +345,7 @@ function byPlace(a,b){
 }
 function standings(s){
   const r=s.race,order=r.order
-  for(const row of order)row.d=row.finishTime==null?clamp((row.car||s).d,0,LENGTH):LENGTH
+  for(const row of order)row.d=row.finishTime==null?clamp((row.car||s).d,0,r.finish):r.finish
   order.sort(byPlace)
   for(let i=0;i<order.length;i++)order[i].place=i+1
   const i=r.player.place-1
@@ -340,11 +359,12 @@ function standings(s){
 // impulses, so a last-metre contact is reflected in the result.
 export function scoreRace(s,before,dt){
   const r=s.race,order=r.order
+  if(r.slots){rankPack(s,before,dt);return}
   for(const row of order){
     const t=row.car||s
     if(row.finishTime!=null)continue
-    if(t.d>=LENGTH&&!t.wrecked){
-      row.finishTime=crossing(t,row.player?before:t.before,r.elapsed,dt)
+    if(t.d>=r.finish&&!t.wrecked){
+      row.finishTime=crossing(t,row.player?before:t.before,r.elapsed,dt,r.finish)
       if(!row.player){
         t.finished=true
         t.finishTime=row.finishTime
@@ -367,4 +387,79 @@ export function scoreRace(s,before,dt){
     }
   }
   visible(s)
+}
+
+function initPack(s){
+  const r=s.race,e=s.packEngine,b=e.view()
+  r.base=e.wasm.pack_index()
+  r.width=e.wasm.pack_stride()
+  r.slots=[r.player,...r.order.filter(row=>!row.player)]
+  b.fill(0,r.base,r.base+17*r.width+2)
+  for(let i=0;i<r.total;i++){
+    const row=r.slots[i],k=r.base+i*r.width
+    b[k]=b[k+10]=row.d
+    b[k+1]=(row.car||s).l
+    b[k+11]=row.grid
+  }
+  rankPack(s,s.d,0)
+}
+
+function advancePack(s,dt){
+  const r=s.race,e=s.packEngine,b=e.view()
+  e.wasm.pack_step(r.total,dt,r.difficulty,s.wetness||0)
+  for(let i=1;i<r.total;i++){
+    const t=r.slots[i].car,k=r.base+i*r.width
+    t.before=t.d
+    t.time+=dt
+    t.d=b[k];t.l=b[k+1]
+    t.brakeLight=t.vel>b[k+2]+.01?1:0
+    t.vel=b[k+2];t.lat=b[k+9]
+    t.yaw=Math.atan2(t.lat,Math.max(6,t.vel))
+    t.steer=t.yaw*.4
+    t.travel+=dt*t.vel
+    t.frontWheel=t.rearWheel=t.travel/.34
+    t.rpm=Math.max(920,t.setRatio(true))
+    t.throttle=t.brakeLight?0:.82
+    t.active=t.d<r.finish+68
+  }
+}
+
+function rankPack(s,before,dt){
+  const r=s.race,e=s.packEngine,b=e.view(),base=r.base
+  r.elapsed+=dt
+  b[base+10]=before
+  for(let i=0;i<r.total;i++){
+    const t=r.slots[i].car||s,k=base+i*r.width
+    b[k]=t.d;b[k+1]=t.l;b[k+2]=t.vel
+  }
+  e.wasm.pack_rank(r.total,r.elapsed,dt,s.carId)
+  for(let i=0;i<r.total;i++){
+    const row=r.slots[i],k=base+i*r.width,t=row.car
+    const old=row.place
+    row.place=b[k+4];row.d=b[k];row.finishTime=b[k+3]||null
+    row.gapSec=b[k+5]
+    r.order[row.place-1]=row
+    if(t){
+      t.place=row.place;t.finished=!!row.finishTime;t.finishTime=row.finishTime
+      if(old<r.place&&row.place>b[base+4]){s.passes++;r.passed=t;r.toastUntil=s.time+2}
+    }
+  }
+  r.place=r.player.place
+  r.gap=Math.max(0,r.order[0].d-s.d)
+  r.ahead=r.place>1?r.order[r.place-2].d-s.d:null
+  r.behind=r.place<r.total?s.d-r.order[r.place].d:null
+  r.aboveSec=b[base+6];r.belowSec=b[base+7]
+  r.suggested=b[base+17*r.width+1]?b[base+17*r.width]:0
+  if(r.player.finishTime){
+    s.runTime=r.elapsed=r.player.finishTime
+    r.leaderGapTime=r.player.gapSec
+  }
+  // Merge the two already ranked halves in distance order for contact tests.
+  let a=r.place-2,c=r.place
+  s.nearby.length=0
+  while(a>=0||c<r.total){
+    const take=a>=0&&(c>=r.total||r.order[a].d-s.d<s.d-r.order[c].d)
+    const t=r.order[take?a--:c++].car
+    if(t.active&&abs(t.d-s.d)<=462)s.nearby.push(t)
+  }
 }

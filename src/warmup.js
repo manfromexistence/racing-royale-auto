@@ -29,7 +29,7 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
 // stall the very first drive. No animation or frame is drawn in this stage.
 export async function warmDevice(g,progress,interior=false){
   const r=g.r,trace=globalThis.__stradaBootTrace
-  if(!r.compileAsync)return
+  if(!r.compileAsync){r.compile?.(g.scene,g.camera);return}
   const scene=g.scene
   const [resolve,isolate,scatter,film,air]=g.optics.passes
   const seen=new Set()

@@ -255,14 +255,16 @@ export class Drive {
     this.peak=max(this.peak,this.kmh)
     this.legPeak=max(this.legPeak,this.kmh)
     this.prevHeading=heading(this.d)
-    if(!this.wrecked&&this.d>=min(LENGTH,(this.sector+1)*STAGE)){
+    const finish=this.race?.finish??LENGTH
+    const checkpoint=finish<LENGTH?finish/4:STAGE
+    if(!this.wrecked&&this.d>=min(finish,(this.sector+1)*checkpoint)){
       const split=this.timing-this.lastGate
       this.sectorTimes.push(split)
       this.sectorPeaks.push(this.legPeak)
       this.legPeak=0
       this.lastGate=this.timing
       this.sector++
-      if(this.d>=LENGTH){
+      if(this.d>=finish){
         this.finished=true
         this.autopilot=false
         this.vel=this.lat=this.sideVel=this.rot=0

@@ -216,6 +216,7 @@ export class Nature {
         }else if(!orbit&&depth< -(driver&&id<=8?81:44))continue
         const range=Math.sqrt(dx*dx+dz*dz)
         const offset=Math.abs(dx*fz-dz*fx)
+        if(view.compact&&(range>165||!orbit&&offset>aperture*Math.abs(depth)+18))continue
         // The small understorey is not needed in a reflection or a cast
         // shadow. Discard only those patches safely outside the sight lines.
         if(!orbit&&id>=9&&id<=16&&id!==14&&offset>aperture*(depth+13)+7)continue
@@ -229,12 +230,12 @@ export class Nature {
           // population updates. A change of bucket has zero visible area.
           band=range<19*density+8.8?0:range<32*density?1:2
           if(!orbit&&depth< -32*density-6)continue
-          const hero=(orbit||depth>-15&&offset<aperture*(depth+14)+14)&&range<view.limbs+9
+          const hero=!view.compact&&(orbit||depth>-15&&offset<aperture*(depth+14)+14)&&range<view.limbs+9
           if(hero)push(items,j,id,band,2)
           push(items,j,id+18,band,hero?1:0)
           continue
         }else if(id<=8){
-          if(range>view.stone+9||(!orbit&&depth<(driver?-81:-29)))continue
+          if(view.compact&&range>16||range>view.stone+9||(!orbit&&depth<(driver?-81:-29)))continue
           // The mirror's last ten metres are invisible even when the
           // survey packet is a full update interval behind the camera.
           band=range<53*density+9?0:range<88?1:2
@@ -293,7 +294,7 @@ export class Nature {
       const o=this.sets[i]
       const short=i<9||i>17&&i<23||i===17&&pass===2
       o.count=pass===3?o.casters:pass&&short?o.short:o.total
-      o.visible=o.count!==0&&(pass===0||i>=5&&i<9||i>=17&&i<23||pass===2&&i===14)
+      o.visible=(!this.view.compact||pass===0||i===17)&&o.count!==0&&(pass===0||i>=5&&i<9||i>=17&&i<23||pass===2&&i===14)
     }
     this.groveView.select(pass===0)
   }

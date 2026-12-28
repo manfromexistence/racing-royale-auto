@@ -87,6 +87,10 @@ export interface TelemetryData {
   maxRpm: number;
   redlineRpm: number;
   /** Gear number (1..8) or 'R' / 'N' */
+  progressPct?: number;
+  remaining?: number;
+  steering?: number;
+  suggestedGear?: number;
   gear: number | 'R' | 'N';
   transmission: TransmissionMode;
   /** 0..1 */
@@ -261,6 +265,8 @@ export function getTireFillColor(wearPct: number, tempNorm = 0.45): string {
  * Normalizes arbitrary track coordinates into a fitted SVG viewBox preserving aspect ratio.
  */
 export interface NormalizedTrackBounds {
+  rotation?: number;
+  scaleY?: number;
   minX: number;
   maxX: number;
   minY: number;
@@ -274,7 +280,8 @@ export function computeTrackBounds(
   points: TrackPoint[],
   width: number,
   height: number,
-  padding = 8
+  padding = 8,
+  stage = false
 ): NormalizedTrackBounds {
   if (points.length === 0) {
     return {
@@ -291,7 +298,11 @@ export function computeTrackBounds(
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const p of points) {
+  const first=points[0],last=points[points.length-1];
+  const rotation=stage?Math.atan2(last.x-first.x,first.y-last.y):0;
+  for (const q of points) {
+    const p={x:q.x*Math.cos(rotation)+q.y*Math.sin(rotation),
+      y:q.y*Math.cos(rotation)-q.x*Math.sin(rotation)};
     if (p.x < minX) minX = p.x;
     if (p.x > maxX) maxX = p.x;
     if (p.y < minY) minY = p.y;
@@ -301,19 +312,21 @@ export function computeTrackBounds(
   const spanY = Math.max(1e-3, maxY - minY);
   const availW = Math.max(1, width - padding * 2);
   const availH = Math.max(1, height - padding * 2);
-  const scale = Math.min(availW / spanX, availH / spanY);
+  const scale = stage?availW/spanX:Math.min(availW / spanX, availH / spanY);
+  const scaleY=stage?availH/spanY:scale;
   const offsetX = padding + (availW - spanX * scale) / 2;
-  const offsetY = padding + (availH - spanY * scale) / 2;
-  return { minX, maxX, minY, maxY, scale, offsetX, offsetY };
+  const offsetY = padding + (availH - spanY * scaleY) / 2;
+  return { rotation, scaleY, minX, maxX, minY, maxY, scale, offsetX, offsetY };
 }
 
 export function projectTrackPoint(
   point: TrackPoint,
   bounds: NormalizedTrackBounds
 ): TrackPoint {
+  const a=bounds.rotation||0;
   return {
-    x: bounds.offsetX + (point.x - bounds.minX) * bounds.scale,
-    y: bounds.offsetY + (point.y - bounds.minY) * bounds.scale,
+    x: bounds.offsetX + (point.x*Math.cos(a)+point.y*Math.sin(a)-bounds.minX)*bounds.scale,
+    y: bounds.offsetY + (point.y*Math.cos(a)-point.x*Math.sin(a)-bounds.minY)*(bounds.scaleY??bounds.scale),
   };
 }
 
@@ -380,29 +393,9 @@ export function buildTimingTowerRows(
   gapBelowSec?: number | null,
   playerGapSec?: number | null
 ): DisplayTowerRow[] {
-  const sorted = [...leaderboard].sort((a, b) => a.position - b.position);
-  if (sorted.length === 0) return [];
-
-  const playerIdx = sorted.findIndex(
-    (e) => e.isPlayer || e.position === playerPosition
-  );
-
-  // Pick P1..P3 plus up to 2 above player and 2 below player (no duplicates)
-  const chosen = new Set<number>();
-  for (let i = 0; i < Math.min(3, sorted.length); i++) chosen.add(i);
-
-  if (playerIdx >= 0) {
-    for (let i = Math.max(0, playerIdx - 2); i <= Math.min(sorted.length - 1, playerIdx + 2); i++) {
-      chosen.add(i);
-    }
-  } else {
-    for (let i = 0; i < Math.min(8, sorted.length); i++) chosen.add(i);
-  }
-
-  const indices = Array.from(chosen).sort((a, b) => a - b);
+  const sorted = leaderboard;
   const rows: DisplayTowerRow[] = [];
-
-  for (const idx of indices) {
+  for (let idx=0; idx<sorted.length; idx++) {
     const entry = sorted[idx];
     const isPlayer = Boolean(entry.isPlayer || entry.position === playerPosition);
 

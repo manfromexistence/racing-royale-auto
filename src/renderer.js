@@ -15,7 +15,7 @@ import {loadLampGlass} from './lamp-glass.js'
 import {ondaData} from './onda.js'
 import {Riva} from './riva.js'
 import {readRiva} from './riva-records.js'
-import {profiles,renderPixelCap,screenScale,effectPlan,reflectionSchedule} from './fidelity.js'
+import {profiles,renderPixelCap,screenScale,effectPlan,reflectionSchedule,effectivePixelRatio,isIntegratedGPU,capTargetSize} from './fidelity.js'
 import {reflectionBand} from './reflection-band.js'
 import {signage} from './signage.js'
 import {surfaceMaterials} from './surface.js'
@@ -77,12 +77,27 @@ function release(g){
   g.traverse(o=>{if(o.userData.own)o.geometry.dispose()})
 }
 export class Renderer {
-  constructor(canvas,report){
+  constructor(canvas,report,options={}){
     this.canvas=canvas
     this.report=report
     this.r=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false,stencil:false})
     this.r.info.autoReset=false
     this.r.setClearColor(0x89949e)
+    // VRAM/fill-rate guard for integrated GPUs: detect the shared-memory
+    // adapter, cap the effective pixel ratio at 1.0 (unless ?dpr= overrides),
+    // and clamp heavy reflection/shadow targets. All buffer sizes are passed
+    // to Three in device pixels, so the internal WebGLRenderer ratio stays 1.
+    this.integrated=isIntegratedGPU(this.r.getContext())
+    this.dprOverride=options.dprOverride??null
+    this.pixelRatio=effectivePixelRatio(globalThis.devicePixelRatio||1,{integrated:this.integrated,override:this.dprOverride})
+    // Integrated GPUs cap the effective ratio at min(devicePixelRatio, 1.0);
+    // ?dpr= overrides for experimentation. Buffers below are sized in device
+    // pixels, so setSize receives logical size (outW / pixelRatio).
+    this.r.setPixelRatio(this.pixelRatio)
+    this.scratch={
+      sunDir:new V(),anchor:new V(),mirrorDir:new V(),mirrorLateral:new V(),
+      mirrorNormal:new V(),mirrorPlane:new V(),mirrorOffset:new V(),mirrorLook:new V()
+    }
     this.scene=new T.Scene()
     // Transform dynamic objects once, then reuse the results for every
     // shadow, paint, glass and asphalt pass in the same frame.
@@ -95,10 +110,12 @@ export class Renderer {
     this.camera.layers.enable(5)
     this.camera.layers.enable(6)
     this.camera.layers.enable(7)
-    this.camera.layers.enable(9) // Opaque foreground depth, main camera only
+    if(!this.integrated)this.camera.layers.enable(9) // Opaque foreground depth, main camera only
     this.stage=new T.Group()
     this.scene.add(this.stage)
     this.chunks=new Map()
+    this.pendingRoad=[]
+    this.uploadBudget={left:2}
     this.bands=new RoadBands(this.stage)
     this.barriers=new BarrierMeshes()
     this.scale=1
@@ -121,7 +138,10 @@ export class Renderer {
   }
   async prepare(index=0,redraw){
     this.handheld=handheld(globalThis.matchMedia?.('(pointer:coarse)').matches,this.canvas.clientWidth,this.canvas.clientHeight)
-    const images=this.images=new SurfaceImages(this.handheld,index,this.r.capabilities.maxTextureSize,redraw)
+    // Bound source texture dimensions on shared-memory GPUs (4096 max edge);
+    // desktop dGPUs stay at 8192 so no loader exceeds the 8K atlas budget.
+    const maxSide=Math.min(this.r.capabilities.maxTextureSize,this.integrated?4096:8192)
+    const images=this.images=new SurfaceImages(this.handheld,index,maxSide,redraw)
     this.landscape=new Landscape()
     this.landscape.warm(0)
     let count=0
@@ -206,9 +226,26 @@ export class Renderer {
     this.data[0]=data
     await this.changeCar(0)
     this.setupPost()
+    // Bound texture anisotropy to a cheap value on every scene material
+    // (mipmaps/filters are already chosen by the texture builders). Keeps
+    // sampler cost predictable on integrated GPUs.
+    this.boundSceneTextures()
     this.resize()
     this.stream(0,true)
     notify()
+  }
+  boundSceneTextures(){
+    const max=Math.min(4,this.r.capabilities.getMaxAnisotropy?.()||1)
+    const seen=new Set()
+    const cap=t=>{
+      if(!t?.isTexture||seen.has(t))return
+      seen.add(t)
+      if(t.anisotropy>max)t.anisotropy=max
+    }
+    this.scene.traverse(o=>{
+      const mats=Array.isArray(o.material)?o.material:(o.material?[o.material]:[])
+      for(const m of mats)for(const key in m)cap(m[key])
+    })
   }
   model(id){
     if(this.data[id])return Promise.resolve(this.data[id])
@@ -233,6 +270,8 @@ export class Renderer {
     let pair=this.garage.get(id)
     if(!pair){
       const car=new Motor(this.data[id],this.u,common,tint,this.data[0])
+      // Keep the detailed body and steering rig, share the lite wheel buffers.
+      if(this.integrated)for(const wheel of car.rims)wheel.geometry=this.trafficData[id].wheel
       car.traverse(o=>o.layers.set(2))
       car.renderOrder=-40
       // Match the exact shell projection, but run no paint, light or
@@ -264,6 +303,14 @@ export class Renderer {
     this.force=true
   }
   setFidelity(view,scale,mirrorScale,adaptive=false){
+    if(this.integrated){
+      if(this.sourceView!==view){
+        this.sourceView=view
+        this.compactView={...view,compact:true,ahead:188,back:112,road:3,rear:2,sight:168,
+          forest:158,crown:22,limbs:4,stone:34,verge:.34,density:.38,shadow:1024}
+      }
+      view=this.compactView
+    }
     if(view!==this.view){
       this.view=view
       this.nature.view=view
@@ -275,7 +322,12 @@ export class Renderer {
     }
     if(!adaptive&&this.adaptive&&this.sunCache.resolution!==view.shadow)this.force=true
     this.adaptive=adaptive
-    const {paint:size,atlas}=effectPlan(view,scale,adaptive)
+    let {paint:size,atlas}=effectPlan(view,scale,adaptive)
+    if(this.integrated){
+      // Shared-memory iGPU: cap probe cube and sun shadow atlas resolution.
+      size=Math.min(size,128)
+      atlas=Math.min(atlas,1024)
+    }
     this.sunCache.resolution=atlas
     if(this.cubeTarget.width!==size){
       this.cubeTarget.setSize(size,size)
@@ -288,21 +340,37 @@ export class Renderer {
   resize(exportPixels=0){
     this.width=Math.max(2,this.canvas.clientWidth);this.height=Math.max(2,this.canvas.clientHeight)
     const ratio=this.width/this.height
+    // Refresh the effective DPR in case the window moved between displays
+    // or the user changed ?dpr=. Integrated GPUs stay capped at 1.0.
+    const nextRatio=effectivePixelRatio(globalThis.devicePixelRatio||1,{integrated:this.integrated,override:this.dprOverride})
+    if(nextRatio!==this.pixelRatio){
+      this.pixelRatio=nextRatio
+      this.r.setPixelRatio(this.pixelRatio)
+    }
     const factor=exportPixels?Math.min(4096/Math.max(this.width,this.height),Math.sqrt(exportPixels/(this.width*this.height))):
-      screenScale(this.width,this.height,devicePixelRatio,this.scale,renderPixelCap(this.view,this.handheld))
+      screenScale(this.width,this.height,this.pixelRatio,this.scale,renderPixelCap(this.sourceView??this.view,this.handheld))
     const w=Math.max(2,Math.round(this.width*factor)),h=Math.max(2,Math.round(this.height*factor))
     this.camera.aspect=ratio
     this.camera.updateProjectionMatrix()
-    const reconstruct=this.reconstruct!==false&&this.adaptive&&this.view!==profiles[1]&&!exportPixels
-    const [outW,outH]=outputExtent(w,h,this.width,this.height,devicePixelRatio,reconstruct)
-    if(this.canvas.width!==outW||this.canvas.height!==outH)this.r.setSize(outW,outH,false)
+    const reconstruct=this.reconstruct!==false&&this.adaptive&&(this.sourceView??this.view)!==profiles[1]&&!exportPixels
+    const [outW,outH]=outputExtent(w,h,this.width,this.height,this.pixelRatio,reconstruct)
+    // Three multiplies setSize by the WebGLRenderer pixel ratio; pass logical
+    // size so the drawing buffer lands on the exact outW x outH device pixels.
+    const logicalW=outW/this.pixelRatio,logicalH=outH/this.pixelRatio
+    if(this.canvas.width!==outW||this.canvas.height!==outH)this.r.setSize(logicalW,logicalH,false)
     this.mainTarget.setSize(w,h)
     const {detail:density}=effectPlan(this.view,this.scale,this.adaptive,exportPixels)
     this.optics.resize(w,h,density,outW,outH)
     // Resolve subpixel rails and wires while stopped. During a drive the
     // temporal resolve and the dynamic resolution budget share this work.
     const ms=exportPixels?Math.max(.748,this.mirrorScale):this.mirrorScale
-    this.mirrorTex.setSize(Math.max(144,Math.round(ms*w)),Math.max(108,Math.round(ms*h)))
+    let mirrorW=Math.max(144,Math.round(ms*w)),mirrorH=Math.max(108,Math.round(ms*h))
+    if(this.integrated&&!exportPixels){
+      // Wet-road mirror: keep the fill-rate heavy pass inside 1024 px edge.
+      const capped=capTargetSize(mirrorW,mirrorH,1024)
+      mirrorW=capped.width;mirrorH=capped.height
+    }
+    this.mirrorTex.setSize(mirrorW,mirrorH)
     // A resolution change needs a fresh road mirror. It leaves the actual
     // positions of the sun, probe and vehicle unchanged. Preserve those
     // maps rather than rebuilding the entire cube on the first throttle.
@@ -316,29 +384,41 @@ export class Renderer {
     this.landscape.warm(c)
     const {road,rear}=this.view
     for(const [k,g] of this.chunks)if(k<c-rear||k>c+road){
-      this.chunks.delete(k);release(g)
+      this.chunks.delete(k)
+      g.userData.retired=true
+      release(g)
     }
     for(let i=c-rear;i<=c+road;i++)if(!this.chunks.has(i)){
       const g=corridor(i*CHUNK,this.materials,this.landscape.get('road',i))
+      // Stage incoming edge geometry while still outside the fog.
+      if(!jump&&!this.force&&Math.abs(i-c)>=2){
+        for(const mesh of g.children)if(mesh.userData.own){
+          mesh.visible=false
+          this.pendingRoad.push(mesh)
+        }
+      }
+      // The compact sun pass casts from rail geometry only. Terrain is
+      // already shaded by the baked horizon and the road light textures.
+      if(this.integrated)g.getObjectByName('hard')?.layers.enable(11)
       this.chunks.set(i,g)
       this.stage.add(g)
       g.updateMatrixWorld(true)
       g.traverse(node=>{node.matrixAutoUpdate=false;node.matrixWorldAutoUpdate=false})
     }
-    this.bands.sync(this.chunks,c,road)
+    if(!this.integrated)this.bands.sync(this.chunks,c,road)
   }
   visible(d,back,ahead){
     for(const [i,g] of this.chunks){
       const offset=i*CHUNK-d
       g.visible=offset<ahead&&offset+CHUNK> -back
       const {panel,farCount,works,worksCount,bankDepth}=g.userData
-      if(bankDepth)bankDepth.visible=g.visible&&offset>=-223&&offset<203
-      const far=offset>71*this.view.verge||offset< -153*this.view.verge
+      if(bankDepth)bankDepth.visible=g.visible&&g.getObjectByName("hill")?.visible&&offset>=-223&&offset<203
+      const far=this.integrated&&Math.abs(offset+40)>70||offset>71*this.view.verge||offset< -153*this.view.verge
       if(g.visible&&panel)panel.drawRange.count=far?farCount:Infinity
       if(g.visible&&works){
         const {contour,worksFull}=g.userData
-        const distant=contour&&this.adaptive&&this.longRails!==false&&Math.abs(offset)>230&&
-          works.boundingSphere.distanceToPoint(this.camera.position)>Math.max(156,this.mainTarget.height*.225)
+        const distant=contour&&(this.integrated&&Math.abs(offset+40)>60||this.adaptive&&this.longRails!==false&&Math.abs(offset)>230&&
+          works.boundingSphere.distanceToPoint(this.camera.position)>Math.max(156,this.mainTarget.height*.225))
         works.drawRange.start=distant?worksFull:0
         works.drawRange.count=distant?contour:far?worksCount:worksFull
       }
@@ -352,7 +432,7 @@ export class Renderer {
   updateCar(s,shutter=false){
     const {d,l,vel}=s
     const a=heading(d)+(s.yaw||0)
-    this.car.position.copy(roadPoint(d,l,-.00117*l*l+.009))
+    roadPoint(d,l,-.00117*l*l+.009,this.car.position)
     this.car.rotation.set(Math.atan(grade(d)),-a,Math.atan(bank(d)),'YXZ')
     const brake=s.brakeLight??s.brake??0,light=Math.max(this.u.under.value,s.lamps||0,this.u.dusk.value*.62,this.u.rainCloud.value*.895)
     this.car.pose(s.rearWheel??s.wheel??0,s.steer||0,s.pitch||0,s.roll||0,s.heave||0,brake,light,s.reverseLight,s.frontWheel,s.ride,shutter?s:null)
@@ -405,7 +485,12 @@ export class Renderer {
     for(const t of list){
       if(!visible(t))continue
       let car=cars.get(t)
-      const partner=t.remote?this.partner(t):null
+      const close=Math.abs(t.d-s.d)<(car&&!car.data.lite?65:60)
+      if(!close&&car&&!car.data.lite&&!car.panelDamage){
+        car.removeFromParent()
+        car=null
+      }
+      const partner=t.remote&&close?this.partner(t):null
       if(partner&&car?.data.lite&&!car.panelDamage){
         car.removeFromParent()
         this.standby[t.id].push(car)
@@ -414,6 +499,7 @@ export class Renderer {
       if(!car){
         const index=fleetKey(t)
         car=partner||this.standby[index].pop()||new Motor(this.trafficData[index],this.u,common,t.tint)
+        car.compactWheels=this.integrated
         car.setPaint(t.tint)
         car.traverse(o=>o.layers.set(5))
         this.scene.add(car)
@@ -485,8 +571,9 @@ export class Renderer {
     const u=this.u,c=this.shadowCamera
     this.shadowTex=plan.target
     if(plan.first){
-      const center=roadPoint(plan.anchor+28,0,3.8)
-      const dir=u.sun.value.clone()
+      const sc=this.scratch
+      const center=roadPoint(plan.anchor+28,0,3.8,sc.anchor)
+      const dir=sc.sunDir.copy(u.sun.value)
       dir.y=mix(.537,.354,u.dusk.value)
       c.position.copy(center).addScaledVector(dir,116)
       c.lookAt(center);c.updateMatrixWorld()
@@ -498,14 +585,14 @@ export class Renderer {
     this.sky.visible=false
     u.clock.value=plan.phase
     this.r.setRenderTarget(this.shadowTex)
-    this.visible(plan.anchor,77,162)
-    c.layers.set(0)
+    this.visible(plan.anchor,this.integrated?18:77,this.integrated?64:162)
+    c.layers.set(this.integrated?11:0)
     this.r.render(this.scene,c)
     c.layers.set(3)
     this.nature.selectPass(3)
     this.scene.overrideMaterial=this.nature.depth
     this.r.autoClear=false
-    this.r.render(this.scene,c)
+    if(!this.integrated)this.r.render(this.scene,c)
     this.r.autoClear=true
     u.clock.value=now
     this.scene.overrideMaterial=old
@@ -514,11 +601,17 @@ export class Renderer {
   }
   reflections(d){
     this.u.passId.value=2
-    this.visible(d,106,144)
+    this.visible(d,this.integrated?18:106,this.integrated?38:144)
     const cube=this.cubeCam
+    if(this.integrated){
+      this.sky.layers.enable(10)
+      cube.layers.set(10)
+      cube.layers.enable(1)
+      for(const face of cube.children)face.layers.mask=cube.layers.mask
+    }
     cube.position.copy(this.car.position);cube.position.y+=1.224
     this.nature.selectPass(2)
-    if(this.force||Math.abs(this.probeMark-d)>10){
+    if(this.force||!this.integrated&&Math.abs(this.probeMark-d)>10){
       cube.update(this.r,this.scene)
       this.nextFace=0
     }else{
@@ -532,22 +625,27 @@ export class Renderer {
     this.u.passId.value=0
   }
   mirror(d){
-    const u=this.u,cam=this.camera,c=this.mirrorCamera
-    const dir=new V(Math.sin(heading(d)),0,-Math.cos(heading(d)))
-    const lateral=new V(-dir.z,0,dir.x)
-    const normal=new V(0,1,0).addScaledVector(dir,-grade(d)).addScaledVector(lateral,-bank(d)).normalize()
-    const plane=roadPoint(d)
-    const h=cam.position.clone().sub(plane).dot(normal)
+    const u=this.u,cam=this.camera,c=this.mirrorCamera,sc=this.scratch
+    const dir=sc.mirrorDir.set(Math.sin(heading(d)),0,-Math.cos(heading(d)))
+    const lateral=sc.mirrorLateral.set(-dir.z,0,dir.x)
+    const normal=sc.mirrorNormal.set(0,1,0).addScaledVector(dir,-grade(d)).addScaledVector(lateral,-bank(d)).normalize()
+    const plane=roadPoint(d,0,0,sc.mirrorPlane)
+    const h=sc.mirrorOffset.copy(cam.position).sub(plane).dot(normal)
     c.position.copy(cam.position).addScaledVector(normal,-2*h)
     c.up.set(0,1,0).applyQuaternion(cam.quaternion).reflect(normal)
-    c.lookAt(cam.getWorldDirection(new V()).reflect(normal).add(c.position))
+    c.lookAt(cam.getWorldDirection(sc.mirrorLook).reflect(normal).add(c.position))
     c.fov=cam.fov+4;c.aspect=cam.aspect;c.near=cam.near;c.far=cam.far
     c.view=cam.view
     c.updateProjectionMatrix();c.updateMatrixWorld()
     u.mirrorVP.value.multiplyMatrices(c.projectionMatrix,c.matrixWorldInverse)
     u.passId.value=1
-    this.visible(d,this.look.enabled||this.incident?267:this.cockpit.root.visible?155:79,267)
+    this.visible(d,this.integrated?30:this.look.enabled||this.incident?267:this.cockpit.root.visible?155:79,this.integrated?65:267)
     this.nature.selectPass(1)
+    if(this.integrated){
+      this.sky.layers.enable(10)
+      c.layers.set(10)
+      c.layers.enable(8)
+    }
     const target=this.mirrorTex
     const rows=this.adaptive&&this.reflectionCrop!==false&&!this.look.enabled&&!this.incident?
       reflectionBand(this.chunks,u.mirrorVP.value,target.height):target.height
@@ -573,6 +671,14 @@ export class Renderer {
     this.r.info.reset()
     const d=s.d
     this.stream(d)
+    const budget=this.uploadBudget
+    budget.left=2
+    while(budget.left&&this.pendingRoad.length){
+      const mesh=this.pendingRoad.shift()
+      if(mesh.parent.userData.retired)continue
+      mesh.visible=true
+      budget.left--
+    }
     this.barriers.apply(s.rails,this.chunks,this.index)
     this.rig.update(d,time)
     this.u.timedRun.value=Number(!!(s.racing||s.competing))
@@ -582,7 +688,7 @@ export class Renderer {
     this.timing.update(s)
     this.porto.update(d,time)
     this.wings.update(d,time)
-    this.villages.update(d)
+    this.villages.update(d,budget)
     this.funivia.update(d,time)
     this.stella.update(d,time)
     const shutter=this.motion&&!still&&!orbit
@@ -602,7 +708,7 @@ export class Renderer {
     const around=!!orbit||this.look.enabled||this.incident
     this.crinale.update(d,this.view,around)
     this.bridges.update(d,this.view,around)
-    this.tunnels.update(d,this.view,around)
+    this.tunnels.update(d,this.view,around,budget)
     this.nature.populate(d,this.force,around,this.cockpit.root.visible,this.camera)
     this.soil.update(this.landscape,d)
     this.ivy.update(this.nature,d,around)
@@ -622,11 +728,14 @@ export class Renderer {
     const schedule=reflectionSchedule(this.frame,skip,moving,!!request,
       Math.abs(this.mirrorMark-d),Math.abs(s.yaw-this.mirrorYaw),Math.abs(this.probeMark-d),
       this.frame-this.roadFrame,this.frame-this.paintFrame)
-    if(this.force||schedule&2){
+    const now=performance.now()
+    if(this.force||(schedule&2)&&(!this.integrated||now-(this.lastProbe??-Infinity)>=50)){
+      this.lastProbe=now
       this.reflections(d)
       this.paintFrame=this.frame
     }
-    if(reframe||(schedule&1)&&this.u.damp.value>.001){
+    if(reframe||(schedule&1)&&this.u.damp.value>.001&&(!this.integrated||now-(this.lastWet??-Infinity)>=50)){
+      this.lastWet=now
       this.roadFrame=this.frame
       this.mirror(d)
       this.mirrorMark=d
@@ -649,18 +758,30 @@ export class Renderer {
     this.force=false
     this.visible(d,around?this.view.back:74,this.view.ahead)
     this.r.setRenderTarget(this.mainTarget)
-    const restore=beginCoachView(this.car,this.camera,!around&&this.camIndex<2&&!still,this.crashes.player)
+    // Bracket the chase draw only. Damage, photo mode and collision queries
+    // retain the full shell. Reuse the already posed reflection model.
+    const compactBody=this.integrated&&s.competing&&!around&&!still&&this.camIndex<2
+    const shell=this.car.shell,geometry=shell.geometry,material=shell.material
+    if(compactBody){
+      shell.geometry=this.reflector.shell.geometry
+      shell.material=this.reflector.shell.material
+    }
+    const restore=beginCoachView(this.car,this.camera,!compactBody&&!around&&this.camIndex<2&&!still,this.crashes.player)
     const cover=this.car.cover
     if(cover){
       cover.geometry=this.car.shell.geometry
-      cover.visible=!!(this.bodyDepth!==false&&restore)
+      cover.visible=!!(!this.integrated&&this.bodyDepth!==false&&restore)
     }
-    const combined=this.mergeStrips!==false&&this.adaptive&&!around&&!still
+    const combined=!this.integrated&&this.mergeStrips!==false&&this.adaptive&&!around&&!still
     if(combined)this.bands.begin(this.camera)
     try{
       this.r.render(this.scene,this.camera)
     }finally{
       if(combined)this.bands.end()
+      if(compactBody){
+        shell.geometry=geometry
+        shell.material=material
+      }
       restore?.()
       if(cover)cover.visible=false
     }

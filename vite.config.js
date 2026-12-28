@@ -18,7 +18,7 @@ export default defineConfig({
     port: 3000,
     strictPort: true,
     watch: {
-      ignored: ['**/src-tauri/**', '**/node_modules/**'],
+      ignored: ['**/src-tauri/**', '**/wasm-core/**', '**/inspirations/**', '**/node_modules/**'],
     },
   },
   build: {

@@ -6,6 +6,7 @@ import {
 } from './route.js';
 import { setup } from './chassis.js';
 import { lineup } from './motor.js';
+import { getActiveEngine } from './physics-engine.js';
 
 const RAD = 180 / Math.PI;
 const WEATHER_WIND = [28, 145, 205, 62];
@@ -20,27 +21,54 @@ const norm = deg => ((deg % 360) + 360) % 360;
 const round1 = v => Math.round(v * 10) / 10;
 
 let trackOutline = null;
-function trackPoints() {
-  if (trackOutline) return trackOutline;
-  const forward = [];
-  for (let d = 0; d < LENGTH; d += 240) {
-    const p = roadPoint(d);
-    forward.push({ x: round1(p.x), y: round1(p.z) });
+let trackOutlineEngine = null;
+let bridge={api:null,imperial:undefined};
+let trackLength=0;
+function trackPoints(length) {
+  const engine=getActiveEngine();
+  if(trackOutline && trackLength===length && trackOutlineEngine===engine)return trackOutline;
+  trackLength=length;
+  trackOutlineEngine=engine;
+  trackOutline=[];
+  for(let d=0;d<=length;d+=10){
+    const p=roadXZ(d,0);
+    trackOutline.push({x:p.x,y:p.z});
   }
-  const finish = roadPoint(LENGTH);
-  forward.push({ x: round1(finish.x), y: round1(finish.z) });
-  // The HUD closes every track path with Z. Going out along the route and
-  // back along the same points hides that closing seam (no stray chord).
-  trackOutline = forward.concat(forward.slice(1, -1).reverse());
   return trackOutline;
 }
 
-let bridge = { api: null, imperial: undefined };
+function tireStress(s,i){
+  const wheel=s.ride?.wheels?.[i];
+  const slip=Math.abs((i<2?s.frontSlip:s.rearSlip)||0);
+  // Estimated tread heat retains a short history of slip after a slide.
+  const heat=s.hudHeat??=new Float32Array(4);
+  const stress=clamp(Math.max(s.slip||0,slip*3,i<2?s.abs||0:Math.max(s.hand||0,s.tcs||0)),0,1);
+  if(!s.time||s.time<s.hudHeatTime)heat.fill(0);
+  const dt=clamp(s.time-(s.hudHeatTime??s.time),0,.25);
+  heat[i]+=(stress-heat[i])*(1-Math.exp(-dt*(stress>heat[i]?2:.22)));
+  if(i===3)s.hudHeatTime=s.time;
+  return clamp(.28+.42*stress+.38*heat[i]+Math.min(.14,(wheel?.rotorC||0)/2400),0,1);
+}
+
 let scratch = null;
 function roadXZ(d, l) {
+  const engine = getActiveEngine();
+  if (engine) {
+    const v = engine.evalRoad(d, l);
+    const sb = engine.scratchBase;
+    if (!scratch) scratch = { x: 0, z: 0 };
+    scratch.x = v[sb];
+    scratch.z = v[sb + 2];
+    return scratch;
+  }
   if (!scratch) scratch = roadPoint(d, l);
   else roadPoint(d, l, 0, scratch);
   return scratch;
+}
+
+function headingAt(d) {
+  const engine = getActiveEngine();
+  return engine ? engine.headingAt(d) : heading(d);
 }
 
 function tireLife(s, i) {
@@ -53,25 +81,32 @@ function tireLife(s, i) {
 function buildLeaderboard(s) {
   const race = s.competing ? s.race : null;
   if (race?.order?.length) {
-    return [...race.order]
-      .sort((a, b) => a.place - b.place)
-      .map(row => ({
+    const list=race.tower??=[]
+    for(let i=0;i<race.order.length;i++){
+      const row=race.order[i]
+      const item=row.tower??={
         position: row.place,
         name: row.player ? 'You' : row.name,
-        country: row.player ? PLAYER_COUNTRY : (RACE_COUNTRIES[row.name] || 'IT'),
+        country: row.player ? PLAYER_COUNTRY : (row.car?.country || RACE_COUNTRIES[row.name] || 'IT'),
         gapSec: row.player ? 0 : undefined,
         isPlayer: Boolean(row.player),
         carColor: row.player ? undefined : RIVAL_COLORS[((row.grid ?? row.place) - 1) % RIVAL_COLORS.length],
-      }));
+      }
+      item.position=row.place
+      item.gapSec=row.gapSec
+      list[i]=item
+    }
+    return list
   }
   return [{ position: 1, name: 'You', country: PLAYER_COUNTRY, gapSec: 0, isPlayer: true }];
 }
 
 function buildRivals(s) {
-  const rivals = [];
+  const rivals = s.race ? (s.race.markers ??= []) : [];
+  rivals.length=0;
   const race = s.competing ? s.race : null;
-  const places = new Map();
-  if (race?.order) {
+  const places = race?.slots ? null : new Map();
+  if (places && race?.order) {
     for (const row of race.order) if (row.car) places.set(row.car, row.place);
   }
   const traffic = s.traffic || [];
@@ -82,21 +117,17 @@ function buildRivals(s) {
     const p = roadXZ(t.d, t.l || 0);
     const x = round1(p.x);
     const z = round1(p.z);
-    const place = places.get(t);
+    const place = t.place ?? places?.get(t);
     const yaw = (t.yaw || 0) + (t.sign < 0 ? Math.PI : 0);
-    rivals.push({
-      id: `car-${i}`,
-      x,
-      y: z,
-      heading: norm((heading(t.d) + yaw) * RAD),
-      color: t.wrecked
-        ? '#ef4444'
-        : race
-          ? RIVAL_COLORS[((t.grid ?? i) - 1 + RIVAL_COLORS.length) % RIVAL_COLORS.length]
-          : t.sign < 0 ? '#fbbf24' : '#e2e8f0',
-      position: place,
-      name: t.name || (t.sign < 0 ? 'Oncoming' : 'Traffic'),
-    });
+    const marker = t.hudMarker ??= {id: 'car-'+i};
+    marker.x=x;
+    marker.y=z;
+    marker.heading=norm((headingAt(t.d)+yaw)*RAD);
+    marker.color=t.wrecked?'#ef4444':race?RIVAL_COLORS[(t.grid-1)%RIVAL_COLORS.length]:
+      t.sign<0?'#fbbf24':'#e2e8f0';
+    marker.position=place;
+    marker.name=t.name||(t.sign<0?'Oncoming':'Traffic');
+    rivals.push(marker);
   }
   return rivals;
 }
@@ -116,7 +147,7 @@ export function buildGt7Telemetry(app) {
   const turbo = !/naturally aspirated/i.test(type);
   const load = clamp(s.driveLoad ?? throttle, 0, 1);
   const boostKpa = turbo
-    ? clamp(-80 + (load * 0.75 + throttle * 0.25) * 250, -100, 200)
+    ? clamp(-80 + (load * 0.45 + throttle * 0.2 + throttle * .35 * s.rpm/maxRpm) * 250, -100, 200)
     : clamp(-80 + load * 85, -100, 200);
 
   const progress = d / LENGTH;
@@ -135,7 +166,7 @@ export function buildGt7Telemetry(app) {
   const trackTempC = airTempC + WEATHER_TRACK_OFFSET[weather];
   const surfaceWetPct = clamp(100 * (0.85 * wetness + 0.15 * rain), 0, 100);
 
-  const totalLaps = sections.length;
+  const totalLaps = s.race?.finish===STAGE?4:sections.length;
   const lap = clamp((s.sector ?? stageAt(d)) + 1, 1, totalLaps);
   const splits = s.sectorTimes || [];
   const lastSplit = splits.length ? splits[splits.length - 1] : null;
@@ -145,18 +176,18 @@ export function buildGt7Telemetry(app) {
 
   const race = s.competing ? s.race : null;
   const speedForGap = Math.max(Math.abs(s.vel || 0), 6);
-  const gapAboveSec = race && race.ahead != null ? race.ahead / speedForGap : null;
-  const gapBelowSec = race && race.behind != null ? race.behind / speedForGap : null;
-  const playerGapSec = race ? Math.max(0, race.gap || 0) / speedForGap : null;
+  const gapAboveSec = race && race.ahead != null ? (race.aboveSec ?? race.ahead / speedForGap) : null;
+  const gapBelowSec = race && race.behind != null ? (race.belowSec ?? race.behind / speedForGap) : null;
+  const playerGapSec = race ? (race.player?.gapSec ?? Math.max(0, race.gap || 0) / speedForGap) : null;
 
   const tour = s.assist === 'tour';
   const assists = {
     tcs: true,
-    tcsActive: (s.tcs || 0) > 0.14,
+    tcsActive: (s.tcs || 0) > 0.14 || throttle>.5&&s.slip>.35,
     abs: true,
-    absActive: (s.abs || 0) > 0.14,
+    absActive: (s.abs || 0) > 0.14 || brake>.8&&s.vel>8,
     asm: tour,
-    asmActive: tour && (Math.abs(s.yaw || 0) > 0.12 || Math.abs(s.sideVel || 0) > 1.2),
+    asmActive: (s.hand>.12&&s.slip>.18)||tour && (Math.abs(s.yaw || 0) > 0.12 || Math.abs(s.sideVel || 0) > 1.2),
     countersteer: false,
     brakeBalance: clamp(Math.round((0.5 - (setup[s.carId]?.brakes ?? 0.6)) * 10), -5, 5),
     fuelMap: 1,
@@ -164,6 +195,8 @@ export function buildGt7Telemetry(app) {
 
   const compound = rain > 0.3 ? 'W' : wetness > 0.7 ? 'IM' : 'RH';
   const tires = {
+    flTemp:tireStress(s,0), frTemp:tireStress(s,1),
+    rlTemp:tireStress(s,2), rrTemp:tireStress(s,3),
     fl: tireLife(s, 0),
     fr: tireLife(s, 1),
     rl: tireLife(s, 2),
@@ -175,15 +208,16 @@ export function buildGt7Telemetry(app) {
   const playerPos = {
     x: round1(player.x),
     y: round1(player.z),
-    heading: norm((heading(d) + (s.yaw || 0)) * RAD),
+    heading: norm((headingAt(d) + (s.yaw || 0)) * RAD),
   };
 
   return {
     speedKmh: s.kmh || 0,
     rpm: s.rpm || 0,
     maxRpm,
-    redlineRpm: maxRpm * 0.89,
+    redlineRpm: maxRpm * 0.92,
     gear,
+    suggestedGear: race?.suggested || 0,
     transmission,
     throttle,
     brake,
@@ -213,7 +247,10 @@ export function buildGt7Telemetry(app) {
     tires,
     assists,
     leaderboard: buildLeaderboard(s),
-    trackPoints: trackPoints(),
+    trackPoints: trackPoints(race?.finish??LENGTH),
+    remaining: race ? Math.max(0,race.finish-d):undefined,
+    progressPct: race ? clamp(100*d/race.finish,0,100):undefined,
+    steering:clamp(steer/(setup[s.carId]?.lock||.48),-1,1),
     playerPos,
     rivals: buildRivals(s),
   };

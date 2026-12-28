@@ -57,6 +57,11 @@ export class MotorSynth{
   }
   set(data){
     if(typeof data==='number'){this.control=data;return}
+    // Keep invalid telemetry out of recursive filters and the firing clock.
+    for(let k=0;k<data.length;k++)if(!Number.isFinite(data[k]))data[k]=this.target[k]
+    data[0]=Math.max(600,Math.min(9200,data[0]))
+    data[1]=Math.max(0,Math.min(1,data[1]))
+    data[2]=Math.max(0,Math.min(1,data[2]))
     if(this.envelope<.0001)this.val.set(data)
     if(data[40]&&data[40]!==this.target[40]&&this.control&&this.envelope>.17)this.weather.reverse(data[40])
     const id=data[29]|0
@@ -95,7 +100,7 @@ export class MotorSynth{
     if(n!==this.quantum){
       this.quantum=n
       for(let k=0;k<x.length;k++){
-        const hz=k===0?122:k===9||k===83||k===84?160:k===93||k===94?111:
+        const hz=k===0?25:k===9||k===83||k===84?160:k===93||k===94?111:
           k===5||k===14?34:k===37?19:k>=41&&k<=49&&k!==44?17:
           k>=38&&k<=49?37:k>=21?65:53
         slew[k]=(1-Math.exp(-n*dt*hz))/n

@@ -80,6 +80,7 @@ export function RacingRoyaleHUD({
     fullTrackOutline: null,
     fullTrackPath: null,
     fullTrackRivals: null,
+    finishFlag:null, steeringDot:null, progressLabel:null,
     fullTrackPlayer: null,
     windArrow: null,
     windSpeedValue: null,
@@ -107,6 +108,7 @@ export function RacingRoyaleHUD({
     rpmShiftDot: null,
     speedValue: null,
     speedUnitLabel: null,
+    suggestedGear: null,
     gearValue: null,
     transmissionLabel: null,
     turnLeftArrow: null,
@@ -152,8 +154,21 @@ export function RacingRoyaleHUD({
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number>(0);
 
+  // High-frequency telemetry NEVER goes through React state. Game frames write
+  // into this pending object (useRef), and a single requestAnimationFrame
+  // callback flushes the merged packet straight into the DOM/SVG refs.
+  const pendingRef = useRef<Partial<TelemetryData> | null>(null);
+  const flushRef = useRef<number | null>(null);
   const pushTelemetry = useCallback((incoming: Partial<TelemetryData>) => {
-    applyTelemetryToDom(refs.current, cacheRef.current, incoming);
+    const pending = pendingRef.current ?? (pendingRef.current = {});
+    Object.assign(pending, incoming);
+    if (flushRef.current !== null) return;
+    flushRef.current = requestAnimationFrame(() => {
+      flushRef.current = null;
+      const packet = pendingRef.current;
+      pendingRef.current = null;
+      if (packet) applyTelemetryToDom(refs.current, cacheRef.current, packet, performance.now());
+    });
   }, []);
 
   // Initialize SVG path lengths, initial telemetry paint, ?demo=1 detection, and global API
@@ -186,7 +201,7 @@ export function RacingRoyaleHUD({
     // Expose global imperative API for Strada's src/drive.js
     const api: RacingRoyaleHudApi = {
       update: (telemetry) => {
-        applyTelemetryToDom(refs.current, cacheRef.current, telemetry);
+        pushTelemetry(telemetry);
       },
       setMfdPage: (page) => {
         if (typeof page === 'number') {
@@ -201,15 +216,16 @@ export function RacingRoyaleHUD({
       setSpeedUnit: (unit) => {
         cacheRef.current.speedUnit = unit;
         setSpeedUnit(unit);
-        applyTelemetryToDom(refs.current, cacheRef.current, {});
+        pushTelemetry({});
       },
       setVisible: (visible) => setHudVisible(Boolean(visible)),
       reset: () => {
+        pendingRef.current = null;
         const fresh = createInitialTelemetry();
         cacheRef.current.lastTowerSignature = '';
         cacheRef.current.lastTrackSignature = '';
         cacheRef.current.lastTelemetry = fresh;
-        applyTelemetryToDom(refs.current, cacheRef.current, fresh);
+        applyTelemetryToDom(refs.current, cacheRef.current, fresh, performance.now());
       },
       startDemo: (nextScenario) => {
         if (nextScenario) {
@@ -223,17 +239,24 @@ export function RacingRoyaleHUD({
         setIsDemoMode(false);
         setDemoPlaying(false);
       },
-      getSnapshot: () => ({ ...cacheRef.current.lastTelemetry }),
+      getSnapshot: () => ({
+        ...cacheRef.current.lastTelemetry,
+        ...(pendingRef.current ?? {}),
+      }),
     };
 
     window.RacingRoyaleHUD = api;
 
     return () => {
+      if (flushRef.current !== null) {
+        cancelAnimationFrame(flushRef.current);
+        flushRef.current = null;
+      }
       if (window.RacingRoyaleHUD === api) {
         delete window.RacingRoyaleHUD;
       }
     };
-  }, []);
+  }, [pushTelemetry]);
 
   // Keyboard shortcuts for MFD cycling & speed unit toggle
   // Keep WASD, Arrow keys, C, R, Esc, and M completely free for Strada driving controls
@@ -274,7 +297,7 @@ export function RacingRoyaleHUD({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameRef.current) / 1000));
       lastFrameRef.current = now;
       const frame = stepSimulator(simRef.current, dt);
-      applyTelemetryToDom(refs.current, cacheRef.current, frame);
+      applyTelemetryToDom(refs.current, cacheRef.current, frame, now);
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
@@ -428,7 +451,7 @@ export function RacingRoyaleHUD({
 
           <div className="ml-1 sm:ml-3 flex flex-col leading-none hud-text-shadow">
             <span className="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-white/90 uppercase">
-              LAP
+              <span ref={el=>{refs.current.progressLabel=el}}>LAP</span>
             </span>
             <div className="mt-1 flex items-baseline gap-0.5 text-[18px] sm:text-[21px] font-semibold text-white hud-tabular tracking-[0.03em]">
               <span
@@ -521,6 +544,10 @@ export function RacingRoyaleHUD({
               strokeLinejoin="round"
               strokeLinecap="round"
             />
+            <g ref={el=>{refs.current.finishFlag=el}}>
+              <path d="M0 0V-10" stroke="white"/>
+              {Array.from({length:15},(_,i)=><rect key={i} x={i%5*2} y={-10+Math.floor(i/5)*2} width="2" height="2" fill={i%2?'white':'black'}/>)}
+            </g>
             <g
               ref={(el) => {
                 refs.current.fullTrackRivals = el;
@@ -824,6 +851,8 @@ export function RacingRoyaleHUD({
               className="relative w-full h-[46px] sm:h-[52px] overflow-visible -mb-2"
               aria-hidden="true"
             >
+              <defs><linearGradient id="rr-tach"><stop stopColor="white"/><stop offset=".78" stopColor="white"/><stop offset="1" stopColor="#ff3945"/></linearGradient></defs>
+              <rect className="rr-shift" x="55" y="3" width="210" height="5" rx="2"/>
               {/* Peak shift-flash dot right above the crest */}
               <circle
                 ref={(el) => {
@@ -863,7 +892,7 @@ export function RacingRoyaleHUD({
                 }}
                 d={RPM_ARC_PATH}
                 fill="none"
-                stroke="#f8fafc"
+                stroke="url(#rr-tach)"
                 strokeWidth="7.2"
                 strokeLinecap="butt"
               />
@@ -878,6 +907,10 @@ export function RacingRoyaleHUD({
                 strokeWidth="7.6"
                 strokeLinecap="butt"
               />
+              {Array.from({length:41},(_,i)=>{
+                const t=i/40,x=14+292*t,y=48-84*t*(1-t);
+                return <line key={i} x1={x} x2={x} y1={y-4} y2={y+(i%5?0:5)} stroke="#10131a" strokeWidth={i%5?1:1.6}/>
+              })}
             </svg>
 
             {/* Primary Speed | Gear Readout */}
@@ -931,6 +964,7 @@ export function RacingRoyaleHUD({
                 >
                   5
                 </span>
+                <span hidden className="rr-brake" aria-label="Suggested gear" ref={el=>{refs.current.suggestedGear=el}} />
                 <span
                   ref={(el) => {
                     refs.current.transmissionLabel = el;
@@ -955,6 +989,7 @@ export function RacingRoyaleHUD({
                 <polygon points="4,3 13,8 4,13" fill="currentColor" />
               </svg>
             </div>
+            <div className="rr-steer"><i ref={el=>{refs.current.steeringDot=el}}/></div>
           </section>
 
           {/* ==========================================================

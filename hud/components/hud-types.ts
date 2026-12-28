@@ -19,6 +19,9 @@ export interface HudDomRefs {
   fullTrackOutline: SVGPathElement | null;
   fullTrackPath: SVGPathElement | null;
   fullTrackRivals: SVGGElement | null;
+  finishFlag: SVGGElement | null;
+  steeringDot: HTMLElement | null;
+  progressLabel: HTMLElement | null;
   fullTrackPlayer: SVGGElement | null;
   windArrow: SVGGElement | null;
   windSpeedValue: HTMLElement | null;
@@ -52,6 +55,7 @@ export interface HudDomRefs {
   rpmShiftDot: SVGCircleElement | null;
   speedValue: HTMLElement | null;
   speedUnitLabel: HTMLElement | null;
+  suggestedGear: HTMLElement | null;
   gearValue: HTMLElement | null;
   transmissionLabel: HTMLElement | null;
   turnLeftArrow: SVGSVGElement | null;

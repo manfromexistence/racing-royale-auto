@@ -2,6 +2,7 @@ import {lineup} from './motor.js'
 import {resetRide,sampleRide} from './ride.js'
 import {stepAero,stepBrakes} from './thermals.js'
 import {bank,clamp,curve,grade,heading,mix,smooth,tunnelShade,LENGTH} from './route.js'
+import {clampSteeringToFrontSlip,highSpeedSteerFloor,yawRateDamping} from './steering.js'
 
 const {abs,atan,atan2,cos,exp,max,min,sign,sin,sqrt,tanh}=Math
 export const damp=(a,b,g,t)=>mix(a,b,1-exp(-g*t))
@@ -162,7 +163,14 @@ export function resetChassis(s){
 // Coordinates use forward and right. Positive yaw and wheel lock turn right.
 // Relative yaw rotates the body from the centreline tangent. Turning on a
 // banked curve changes this tangent even with both wheels pointed straight.
+// Optional Rust WASM solver backend. Null in Node/linkedom tests and when
+// ?engine=js is selected, so the JS fallback below stays the test oracle.
+let chassisBackend=null
+const zeroInput={throttle:0,brake:0,turn:0,hand:0}
+export function setChassisBackend(backend){chassisBackend=backend||null}
+export function getChassisBackend(){return chassisBackend}
 export function stepChassis(s,input,dt){
+  if(chassisBackend&&chassisBackend.step(s,input||zeroInput,dt))return
   const cfg=setup[s.carId],car=lineup[s.carId]
   const auto=s.autopilot,tour=s.assist==='tour'
   const pilot=auto||tour
@@ -173,7 +181,7 @@ export function stepChassis(s,input,dt){
   s.throttle=damp(s.throttle,gas,gas>s.throttle?19:31,dt)
   s.hand=damp(s.hand,hand,hand>s.hand?13:8,dt)
   s.brake=damp(s.brake,stop,26,dt)
-  s.angle=damp(s.angle,turn,auto?19:turn===0?13.4:turn*s.angle<0?11.2:7.8,dt)
+  s.angle=damp(s.angle,turn,auto?19:turn===0?13.4:turn*s.angle<0?16:12,dt)
   const u=s.vel,v=s.sideVel,r=s.rot,speed=abs(u)
   const slope=grade(s.d)
   const incline=bank(s.d)-.00234*s.l
@@ -221,11 +229,27 @@ export function stepChassis(s,input,dt){
   const slipComp=target*speed*.00176*dir
   const rateComp=clamp((target-r)*.098*dir,-.104,.104)
   const manual=s.angle*cfg.lock
-  const desired=mix(kinematic+slipComp+rateComp,manual,low)
+  let desired=mix(kinematic+slipComp+rateComp,manual,low)
+  if(!auto&&!reverse){
+    // Slip-angle-clamped steering assist (8 deg Pacejka peak, forgiving
+    // post-peak drift curve) plus a minimum high-speed steering floor so
+    // the car always responds to A/D at 200+ km/h instead of locking up.
+    desired=clampSteeringToFrontSlip(desired,u,v,a,r,hand)
+    const floor=highSpeedSteerFloor(speed,s.angle)
+    if(floor>0&&abs(s.angle)>.02){
+      const direction=s.angle>0?1:-1
+      // Keep at least the floor in the driver's requested direction even if
+      // aim assist wants to countersteer, so A/D always bites at 200+ km/h.
+      if(desired*direction<floor)desired=direction*floor
+    }
+  }
   // The driver can oppose a damaged rack. A fresh tie-rod strike reaches
   // the wheels even when the wreck has no steering input.
+  const bite=auto?0:smooth(17.88,24,speed)*smooth(.35,.8,abs(s.angle))
+  const drift=bite*max(s.hand,s.brake)
+  desired+=bite*sign(s.angle)*.032+drift*clamp(beta*.72,-.22,.22)
   s.steerDemand=clamp((s.wrecked?0:desired)+ride.rack,-cfg.lock,cfg.lock)
-  s.steer=damp(s.steer,s.steerDemand,19.5,dt)
+  s.steer=damp(s.steer,s.steerDemand,27,dt)
   const sd=sin(s.steer),cd=cos(s.steer)
   const fwdFront=u*cd+(v+a*r)*sd
   const frontSlip=atan2(u*sd-(v+a*r)*cd,max(5.5,abs(fwdFront)))
@@ -249,9 +273,10 @@ export function stepChassis(s,input,dt){
   const [fl,fr,rl,rr]=ride.wheels
   const [fx0,fy0,lossF,splitF,shareF,frontUse]=axle(fl,fr,driveF-dir*stopF,frontSlip,
     capacity,cfg.corner,priority,modulation,0,stopF>abs(driveF))
-  const [fx1,fy1,lossR,splitR,shareR,rearUse]=axle(rl,rr,driveR-dir*stopR,rearSlip,
-    capacity,cfg.corner*1.082,rearPriority*(1-s.hand),modulation,s.hand,serviceR>abs(driveR))
-  const fx=fx0*cd-fy0*sd,fy=fy0*cd+fx0*sd
+  const [fx1,rearForce,lossR,splitR,shareR,rearUse]=axle(rl,rr,driveR-dir*stopR,rearSlip,
+    capacity,cfg.corner*1.082,rearPriority*(1-s.hand),modulation,s.hand*(1-.437*bite),serviceR>abs(driveR))
+  const fy1=rearForce*(1-.4*drift*(1-s.hand))
+  const fx=fx0*cd-fy0*sd,fy=fy0*cd*(1+.16*bite)+fx0*sd
   const ax=fx+fx1, ay=fy+fy1
   const groundX=-GRAVITY*(slope*cy+incline*sy)*smooth(0,1.6,speed)
   const groundY=GRAVITY*(slope*sy-incline*cy)*smooth(.37,3.5,speed)
@@ -274,7 +299,8 @@ export function stepChassis(s,input,dt){
   const counter=beta*stability*(1.62+smooth(.07,.184,abs(beta))*2.21)
   const corrective=clamp((target-r)*stability+counter,-3.83,3.83)
   const spin=clamp((abs(r)-yawSafe*1.24)*5.58,0,6.6)*sign(r)
-  const yawAcc=yawMoment+corrective-spin*(1-.63*s.hand)
+  const yawDamp=auto?0:yawRateDamping(s.angle,speed,s.hand)
+  const yawAcc=.85*bite*(turn-s.angle)+yawMoment+corrective-spin*(1-.63*s.hand)-r*yawDamp
   const maxSpin=auto ? .32:.986
   // Stability control arrests a developing spin before the car can face
   // backwards in this road corridor, but leaves the driven axle free to slip.

@@ -305,7 +305,7 @@ export class PowerUnit{
         // Interrupt selected firing events, preserving compression
         // pulses instead of gating the complete sound at the limiter.
         const hard=Math.min(1,Math.max(0,67*(rev-.983)))*gas
-        this.limiter+=Math.min(.93,.735*hard+.211*tc+.52*cut*(1-down))
+        this.limiter+=Math.min(.93,.28*hard+.211*tc+.16*cut*(1-down))
         let loss=0
         if(this.limiter>=1){loss=1;this.limiter--}
         const power=(.191+.059*rev+.148*demand+.122*this.rise+.094*this.releaseLoad)*(1-.401*cut*(1-down))

@@ -1,0 +1,27 @@
+.rr-menu,.rr-layer{font:500 15px/1.4 system-ui;color:white}
+.rr-menu{position:fixed;inset:0;margin:auto auto auto 7vw;width:min(460px,86vw);padding:clamp(18px,4vw,48px);max-height:94dvh;box-sizing:border-box;background:linear-gradient(125deg,#101928fa,#07101de8);border:1px solid #ffffff38;border-top:4px solid #ff443b;box-shadow:0 25px 90px #0006}
+.rr-menu::backdrop{background:linear-gradient(90deg,#040810ab,transparent)}
+.rr-menu small,.rr-menu label{letter-spacing:.16em;font-size:11px;text-transform:uppercase;color:#c4d3e3}
+.rr-menu h1,.rr-menu h2{font:italic 900 clamp(28px,3.8vw,48px)/1 system-ui;letter-spacing:-.05em;margin:14px 0 28px}
+.rr-menu label,.rr-menu p{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #ffffff24;padding:10px 0}
+.rr-menu select,.rr-menu button{font:700 14px system-ui;color:white;border:0;border-radius:2px;background:#263345;padding:10px;max-width:74%}
+.rr-menu button{cursor:pointer;background:#d5322e;width:100%;max-width:none;letter-spacing:.12em;padding:16px;margin-top:14px}
+.rr-menu button:hover{background:#f3473e}
+.rr-menu button+button{background:#273344}
+.rr-layer,.rr-fade{position:fixed;inset:0;pointer-events:none;z-index:99}
+.rr-fade{background:black;opacity:0}
+.rr-card,.rr-label{position:absolute;background:#09101edb;box-shadow:0 3px 15px #0004}
+.rr-card{right:4%;bottom:22%;border-left:4px solid #f44336;padding:16px 24px;font-weight:700}
+.rr-count{position:absolute;top:26%;width:100%;text-align:center;font:italic 900 12vh/1 system-ui;text-shadow:0 4px 30px #000}
+.rr-label{top:0;left:0;white-space:nowrap;border-radius:4px;padding:4px 9px;font:600 14px system-ui}
+.rr-label b{font-variant-numeric:tabular-nums}
+.rr-label i{display:inline-block;width:18px;height:12px;margin:0 8px}
+.rr-brake{color:#fff;background:#e1212d;border:1px solid white;padding:1px 5px;margin-left:5px;font:bold 20px system-ui;animation:rr-alert .42s steps(2) infinite}
+@keyframes rr-alert{50%{opacity:.35}}
+.rr-steer{position:relative;width:136px;height:2px;background:#ffffff75;margin:9px auto 4px}
+.rr-steer i{position:absolute;left:calc(50% - 4px);top:-3px;width:8px;height:8px;border-radius:50%;background:white;box-shadow:0 1px 4px black}
+.rr-shift{fill:#ff182e;opacity:0}
+.hud-shift-active .rr-shift{animation:rr-pulse .22s steps(2) infinite}
+#gt7-hud-root [data-state="active"]{color:#ffb229!important;filter:drop-shadow(0 0 3px #ff9219);animation:rr-pulse .32s steps(2) infinite}
+@keyframes rr-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+#gt7-hud-root [data-testid="hud-throttle"],#gt7-hud-root [data-testid="hud-brake"]{transition:transform 45ms linear}

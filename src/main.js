@@ -11,12 +11,15 @@ import {SectorBook} from './sectors.js'
 import {Trial} from './trial.js'
 import {climate} from './climate.js'
 import {Renderer} from './renderer.js'
+import {RaceFlow} from './race-flow.js'
 import {Drive,TICK} from './drive.js'
 import {lineup,colours,paint} from './motor.js'
 import {clamp,tunnelShade,sections} from './route.js'
 import {Input} from './input.js'
 import {HUD} from './hud.js'
 import {syncGt7Hud} from './gt7-telemetry.js'
+import {initEngine,getActiveEngine,getEngineName,getEngineFallback} from './physics-engine.js'
+import {PerfMeter,isPerfEnabled} from './perf-meter.js'
 import {Menu} from './menu.js'
 import {Duo} from './duo.js'
 import {AudioDirector,tracks} from './audio.js'
@@ -80,6 +83,8 @@ export class Strada {
     this.still=true;this.samples=0;this.saving=false
     this.step=0
     this.last=0;this.lastDraw=0;this.autoScale=.88;this.cooldown=0
+    this.perf=null;this.perfPhysicsMs=0;this.perfRenderMs=0
+    this.engine=null;this.engineName='JS';this.engineFallback=null
     this.resetStats()
     this.frame=this.frame.bind(this)
     this.dirty=true
@@ -87,7 +92,7 @@ export class Strada {
   async prepare(){
     const report=loaderProgress(loader,document.getElementById('loadMessage'),!!window.__stradaFiles)
     report(0,'Opening the route')
-    const game=this.game=new Renderer(canvas,v=>report(.54*v,v<.49?'Loading the landscape':'Preparing the road'))
+    const game=this.game=new Renderer(canvas,v=>report(.54*v,v<.49?'Loading the landscape':'Preparing the road'),{dprOverride:params.get('dpr')})
     await Promise.all([game.prepare(this.prefs.quality,()=>{game.force=true;this.invalidate()}),this.trial.prepare(this.prefs.best,staging)])
     this.hud.chart.attach(game)
     this.workTimer=new WorkTimer(game.r.getContext())
@@ -114,6 +119,7 @@ export class Strada {
     this.ready=true
     syncGt7Hud(this)
     this.duo.ready()
+    if(!staging&&!this.state.pair&&!this.menu.page)this.flow=new RaceFlow(this)
     if(staging||import.meta.env.DEV||params.has('diagnostics')){
       Object.assign(window,{game,state:this.state,app:this,ready:true})
       if(staging)this.installStudio()
@@ -218,13 +224,13 @@ export class Strada {
     const rate=frameRates[this.prefs.frameLimit]||60
     if(!this.plan||q!==this.plan.profile||rate!==this.plan.rate){
       g.images?.select(q)
-      this.plan=resolutionPlan(profiles[q],g.canvas.clientWidth,g.canvas.clientHeight,devicePixelRatio,rate)
+      this.plan=resolutionPlan(profiles[q],g.canvas.clientWidth,g.canvas.clientHeight,g.pixelRatio||devicePixelRatio,rate)
       Object.assign(this.plan,{profile:q,rate})
       this.autoScale=this.plan.initial
       this.cooldown=0
     }
     const {view,scale,mirrorScale,driving}=pixelBudget(q,this.autoScale,this.still,this.prefs.dynamic)
-    if(g.view!==view||g.scale!==scale||g.mirrorScale!==mirrorScale||g.adaptive!==driving){
+    if((g.sourceView??g.view)!==view||g.scale!==scale||g.mirrorScale!==mirrorScale||g.adaptive!==driving){
       this.workTimer?.reset()
       g.setFidelity(view,scale,mirrorScale,driving)
     }
@@ -368,7 +374,8 @@ export class Strada {
       this.journey.finish(s)
       this.sectors.finish(s,this.trial,this.prefs.rival)
       this.trial.finish(s,this.record,!staging)
-      this.menu.show('finish')
+      if(s.competing&&this.flow)this.flow.finish()
+      else this.menu.show('finish')
     }
   }
   measure(now,dt){
@@ -398,17 +405,26 @@ export class Strada {
   }
   frame(now){
     requestAnimationFrame(this.frame)
+    if(this.perf)this.perf.frame(now,this.perfPhysicsMs,this.perfRenderMs,this)
     if(document.hidden||this.lost||this.saving)return
+    this.perfPhysicsMs=0;this.perfRenderMs=0
     const s=this.state,g=this.game
     syncGt7Hud(this)
     const seconds=this.last?(now-this.last)*.001:0
     this.last=now
+    const locked=this.flow?.tick(seconds)
+    if(this.flow?.dialog.open)return
+    if(this.flow?.grid&&!this.menu.page){
+      g.draw(s,s.time,this.flow.elapsed<2.5?this.flow.orbit:null,false)
+      this.flow.draw()
+      return
+    }
     const input=this.input.read()
     if(s.pair)this.duo.tickGate()
     if(g.look.update(input,seconds,!!this.menu.page,this.reducedMotion.matches))this.invalidate()
     const parked=!s.pair&&!s.time&&!s.started&&!s.autopilot&&s.rain<.01&&
       !input.brake&&!input.hand&&!input.throttle&&!input.turn
-    const still=!!this.menu.page||parked||this.duo.locked
+    const still=!!locked||!!this.menu.page||parked||this.duo.locked
     if(this.still!==still){
       this.still=still
       this.dirty=true
@@ -417,6 +433,7 @@ export class Strada {
       this.quality()
     }
     if(!still){
+      const physicsStart=this.perf?performance.now():0
       this.step+=clamp(seconds,0,.1)
       while(this.step>=TICK&&!s.finished){
         const budget=TICK/impactRate(s)
@@ -427,6 +444,7 @@ export class Strada {
         if(s.racing)this.trial.tick(s)
         if(s.wrecked&&s.wreckTime>wreckDuration)s.recover()
       }
+      if(this.perf)this.perfPhysicsMs=performance.now()-physicsStart
       this.journey.checkpoint(s)
       this.input.feedback.flush(now)
       if(s.racing&&!s.finished)this.trial.show(s,this.prefs.rival)
@@ -454,14 +472,30 @@ export class Strada {
     this.lastDraw=now
     this.dirty=false
     this.samples=1
+    const renderStart=this.perf?performance.now():0
     const measure=!still&&this.prefs.dynamic&&this.workTimer.begin()
-    try{g.draw(s,s.time,this.menu.page?this.menu.orbit:null,still)}
-    finally{if(measure)this.workTimer.end()}
+    try{g.draw(s,s.time,this.menu.page?this.menu.orbit:null,still);this.flow?.draw()}
+    finally{
+      if(measure)this.workTimer.end()
+      if(this.perf)this.perfRenderMs=performance.now()-renderStart
+    }
   }
 }
 
 async function start(){
   const release=showPlates(loader)
-  try{const app=new Strada();await app.prepare()}finally{release()}
+  try{
+    await initEngine(params)
+    const app=new Strada()
+    app.engine=getActiveEngine()
+    app.engineName=getEngineName()
+    app.engineFallback=getEngineFallback()
+    if(typeof window!=='undefined'){
+      const perf=new PerfMeter({enabled:isPerfEnabled(params),perf:globalThis.performance})
+      perf.attach()
+      app.perf=perf
+    }
+    await app.prepare()
+  }finally{release()}
 }
 export function launch(){return start().catch(fatal)}

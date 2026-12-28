@@ -116,7 +116,7 @@ export class Crinale{
   update(d,view,around){
     this.reach.set(view.ahead,view.back)
     const start=clamp(Math.floor((d+(around?-3710:.65*view.ahead)-lo)/pitch),0,rows-1)
-    const end=clamp(Math.ceil((d+3710-lo)/pitch),0,rows-1)
+    const end=clamp(Math.ceil((d+(view.compact?980:3710)-lo)/pitch),0,rows-1)
     this.geometry.setDrawRange(start*step,(end-start)*step)
   }
 }

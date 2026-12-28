@@ -157,15 +157,20 @@ export function readTunnelSurvey(buffer,materials=[]){
   for(const span of spans)span.frames=null
   return {
     root,
-    update(d,view,around=false){
+    update(d,view,around=false,budget){
       const ahead=view?view.ahead-42:728,back=around&&view?view.back-15:226
-      const factor=view?Math.max(1,view.verge*.98):1
+      const factor=view?.compact ? .58 : view?Math.max(1,view.verge*.98):1
       for(const row of spans){
         row.group.visible=d>row.a-ahead-36&&d<row.b+back+29
         if(!row.group.visible)continue
         for(const q of row.blocks){
           const near=Math.max(q.start-d,d-q.end)
           q.mesh.visible=d>q.start-ahead&&d<q.end+back
+          if(budget&&q.mesh.visible&&!q.admitted){
+            if(!budget.left){q.mesh.visible=false;continue}
+            budget.left--
+            q.admitted=true
+          }
           q.mesh.geometry.drawRange.count=near>151*factor?q.far:near>61*factor?q.mid:q.full
         }
       }

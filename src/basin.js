@@ -195,7 +195,7 @@ class Basin{
     const p=camera.getWorldDirection(this.temp)
     for(const mesh of this.tiles){
       const dz=mesh.position.z-eye.z-320
-      mesh.visible=(all||dz<944||p.z>-.54)&&Math.abs(dz)<6450
+      mesh.visible=(all||dz<944||p.z>-.54)&&Math.abs(dz)<(view?.compact?1260:6450)
     }
     // A lower-frequency planar reflection is sufficient at this distance.
     // The projected UVs use the stored pass camera, even between refreshes.
@@ -222,7 +222,7 @@ class Basin{
     try{
       r.setClearAlpha(0)
       r.render(this.root,c)
-      if(this.crossings&&q.crossings){
+      if(this.crossings&&q.crossings&&!view?.compact){
         // Share the depth attachment with the headland and its islands.
         // Leave the actual viaducts in the main scene graph. The reflected
         // camera clips their foundations at the waterline in bridgeFragment.

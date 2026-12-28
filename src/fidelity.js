@@ -44,6 +44,41 @@ export function screenScale(width,height,dpr,scale,maxPixels){
   return Math.min(dpr*scale,limit*Math.min(1,scale))
 }
 
+// Integrated GPUs share a small slice of system RAM as VRAM (for example an
+// AMD Ryzen 5 5600G with ~512 MB shared memory). Keep their pixel density
+// capped at 1.0 by default; an explicit ?dpr= override wins for experiments.
+export function effectivePixelRatio(dpr = 1, { integrated = false, override = null } = {}) {
+  const base = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  if (override !== null && override !== undefined && override !== '') {
+    const o = Number(override);
+    if (Number.isFinite(o) && o > 0) return Math.min(Math.max(o, 0.5), 3);
+  }
+  return integrated ? Math.min(base, 1.0) : base;
+}
+
+export function isIntegratedGPU(gl) {
+  if (!gl) return false;
+  try {
+    const ext = gl.getExtension?.('WEBGL_debug_renderer_info');
+    const raw = ext
+      ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
+      : gl.getParameter?.(gl.RENDERER);
+    if (!raw) return false;
+    return /(intel|uhd|iris|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|microsoft basic render|llvmpipe|software|swiftshader|mali|adreno|powervr|apple m\d)/i.test(String(raw));
+  } catch {
+    return false;
+  }
+}
+
+// Fit an offscreen target inside a maximum edge while preserving aspect.
+export function capTargetSize(width, height, maxEdge = 1024) {
+  const w = Math.max(2, Math.round(width));
+  const h = Math.max(2, Math.round(height));
+  if (w <= maxEdge && h <= maxEdge) return { width: w, height: h };
+  const s = Math.min(maxEdge / w, maxEdge / h);
+  return { width: Math.max(2, Math.round(w * s)), height: Math.max(2, Math.round(h * s)) };
+}
+
 // World placement, coverage and lens are independent of off-screen buffers.
 // The light can cover 76 m with a 30 mm texel while the moving view is
 // sub-HD. Changes are amortized at the next complete shadow publication.

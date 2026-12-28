@@ -27,7 +27,7 @@ export class Input {
     this.values={turn:0,throttle:0,brake:0,hand:0,look:0,back:0}
     const unlock=()=>app.audio.start()
     addEventListener('keydown',e=>{
-      if(e.metaKey||e.ctrlKey||e.altKey||!app.ready||e.target?.closest?.('input,textarea,select,[contenteditable]'))return
+      if(app.flow?.dialog.open||e.metaKey||e.ctrlKey||e.altKey||!app.ready||e.target?.closest?.('input,textarea,select,[contenteditable]'))return
       this.controller=false
       const code=e.code
       if(!(directions[code]||commands[code]||menuKeys.has(code)&&app.menu.page))return

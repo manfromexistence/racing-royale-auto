@@ -3,10 +3,10 @@
 import * as T from 'three'
 import {binary} from './asset.js'
 import {common} from './light.js'
-import {bank,heading,roadPoint,altitude,terrainHeight,smooth,STAGE,LENGTH} from './route.js'
+import {bank,grade,heading,roadPoint,altitude,terrainHeight,smooth,STAGE,LENGTH} from './route.js'
 import {cuts} from './scatter.js'
 
-const FINISH=LENGTH/STAGE
+
 
 async function archive(){
   const resource=await binary('./models/cronometro.bin')
@@ -211,6 +211,15 @@ export async function loadTiming(u){
   mesh.name='Time trial / intertempo'
   root.add(mesh)
   root.visible=false
+  const stripe=new T.InstancedMesh(new T.BoxGeometry(.35,.012,.35),new T.MeshBasicMaterial(),72)
+  const transform=new T.Matrix4()
+  for(let i=0;i<72;i++){
+    const x=(i%24-11.5)*.35,z=Math.floor(i/24)-1
+    stripe.setMatrixAt(i,transform.makeTranslation(x,.025-.00117*x*x+bank(STAGE)*x,-z*.35))
+    stripe.setColorAt(i,new T.Color((i+z)%2?0x111111:0xffffff))
+  }
+  stripe.rotation.x=Math.atan(grade(STAGE))
+  root.add(stripe)
   let current=0
   function update(s){
     const place=Math.round(s.d/STAGE)
@@ -220,9 +229,10 @@ export async function loadTiming(u){
       root.visible=false
       return
     }
-    const finish=d===LENGTH
+    const finish=d===(s.race?.finish??LENGTH)
+    stripe.visible=finish&&d===STAGE
     const kit=kits[finish?1:0]
-    if(current!==place){
+    if(current!==place||mesh.geometry!==kit.geometry){
       current=place
       fit(kit,d)
       mesh.geometry=kit.geometry
@@ -242,7 +252,7 @@ export async function loadTiming(u){
       const armed=.9+Math.sin(time*4.3)*.1
       signal.set(1.273*armed,.419*armed,.045)
     }
-    if(place===FINISH)clock(digits,s.started?s.timing||0:0)
+    if(finish)clock(digits,s.started?s.timing||0:0)
     else {digits[0]=numeral[0];digits[1]=numeral[place]}
   }
   return {root,update}
