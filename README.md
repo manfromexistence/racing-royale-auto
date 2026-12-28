@@ -1,4 +1,4 @@
-# STRADA · Passo Sera
+# Racing Royale Auto
 
 **[Play Strada in your browser](https://strada-passo-sera.lexn8.chatgpt.site/)** · [Quick start](#development) · [Film notes](FILMS.md) · [MIT license](LICENSE)
 
