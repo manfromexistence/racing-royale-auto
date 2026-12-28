@@ -16,6 +16,7 @@ import {lineup,colours,paint} from './motor.js'
 import {clamp,tunnelShade,sections} from './route.js'
 import {Input} from './input.js'
 import {HUD} from './hud.js'
+import {syncGt7Hud} from './gt7-telemetry.js'
 import {Menu} from './menu.js'
 import {Duo} from './duo.js'
 import {AudioDirector,tracks} from './audio.js'
@@ -111,6 +112,7 @@ export class Strada {
       setTimeout(()=>loader.hidden=true,470)
     }
     this.ready=true
+    syncGt7Hud(this)
     this.duo.ready()
     if(staging||import.meta.env.DEV||params.has('diagnostics')){
       Object.assign(window,{game,state:this.state,app:this,ready:true})
@@ -398,6 +400,7 @@ export class Strada {
     requestAnimationFrame(this.frame)
     if(document.hidden||this.lost||this.saving)return
     const s=this.state,g=this.game
+    syncGt7Hud(this)
     const seconds=this.last?(now-this.last)*.001:0
     this.last=now
     const input=this.input.read()

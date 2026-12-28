@@ -1,0 +1,22 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+:root {
+  --font-orbitron: 'Orbitron', 'Eurostile', 'Bank Gothic', sans-serif;
+  --font-rajdhani: 'Rajdhani', 'Eurostile', 'Arial Narrow', sans-serif;
+  --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* React GT7 HUD layer sits above the WebGL canvas and below the game menu
+   (#overlay z-index 3) and boot plates (#load z-index 5). */
+#gt7-hud-root {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* The classic Strada HUD is replaced by the GT7 HUD overlay. Its DOM stays
+   mounted so the game's existing state updates and tests keep working. */
+#hud {
+  display: none !important;
+}
