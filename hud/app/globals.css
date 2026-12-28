@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-display: var(--font-orbitron), "Eurostile", "Bank Gothic", sans-serif;
+  --font-hud: var(--font-rajdhani), "Eurostile", "Arial Narrow", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+  }
+}
+
+.hud-tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Subtle crisp dark outline so white telemetry stays legible over sky, tarmac, or white preview */
+.hud-text-shadow {
+  text-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.9),
+    0 0 2px rgba(0, 0, 0, 0.95),
+    0 0 1px rgba(0, 0, 0, 1);
+}
+
+.hud-text-shadow-strong {
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.92),
+    0 1px 2px rgba(0, 0, 0, 0.98),
+    0 0 1px rgba(0, 0, 0, 1);
+}
+
+/* Layered translucent GT7 panel — zero backdrop-blur penalty over WebGL 2 */
+.hud-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(28, 33, 42, 0.72) 0%,
+    rgba(16, 20, 26, 0.78) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 2px 10px rgba(0, 0, 0, 0.32);
+}
+
+.hud-panel-light {
+  background: linear-gradient(
+    180deg,
+    rgba(246, 248, 252, 0.96) 0%,
+    rgba(222, 227, 236, 0.94) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.hud-timer-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(64, 72, 86, 0.56) 0%,
+    rgba(36, 41, 50, 0.64) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 2px 12px rgba(0, 0, 0, 0.28);
+}
+
+/* Redline shift-flash pulse toggled via data-shift="true" directly by the DOM engine */
+@keyframes shiftPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.hud-shift-active [data-rpm-shift-dot="true"] {
+  animation: shiftPulse 0.16s steps(2, end) infinite;
+}
+
+.hud-shift-active [data-rpm-redline-glow="true"] {
+  animation: shiftPulse 0.18s linear infinite;
+}
+
+/* Subtle bottom gradient scrim so lower clusters remain crisp on bright asphalt */
+.hud-bottom-scrim {
+  background: linear-gradient(
+    to top,
+    rgba(6, 8, 12, 0.62) 0%,
+    rgba(8, 10, 14, 0.30) 42%,
+    rgba(8, 10, 14, 0.08) 72%,
+    transparent 100%
+  );
+}
+
+/* CSS-only dark asphalt motorsport horizon backdrop shown strictly in ?demo=1 mode */
+.demo-asphalt-backdrop {
+  background:
+    radial-gradient(ellipse 90% 42% at 50% 44%, rgba(76, 88, 108, 0.24) 0%, transparent 72%),
+    linear-gradient(
+      180deg,
+      #141b26 0%,
+      #1e2736 28%,
+      #252c36 42%,
+      #14171c 43.2%,
+      #1b1f25 58%,
+      #23272e 78%,
+      #171a20 100%
+    );
+}
+
+.demo-road-perspective {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(22, 26, 32, 0) 0%,
+      rgba(38, 43, 50, 0.92) 8%,
+      rgba(48, 52, 58, 0.96) 55%,
+      rgba(34, 38, 44, 0.98) 100%
+    );
+  clip-path: polygon(45.5% 0%, 54.5% 0%, 98% 100%, 2% 100%);
+}
+
+.demo-road-texture {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0%,
+      transparent 49.4%,
+      rgba(255, 255, 255, 0.24) 49.4%,
+      rgba(255, 255, 255, 0.24) 50.6%,
+      transparent 50.6%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.025) 0px,
+      rgba(255, 255, 255, 0.025) 2px,
+      transparent 2px,
+      transparent 10px
+    );
+}
+
+.demo-kerb-left {
+  clip-path: polygon(45.1% 0%, 45.7% 0%, 2.5% 100%, 0% 100%);
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(196, 38, 44, 0.55) 0px,
+    rgba(196, 38, 44, 0.55) 18px,
+    rgba(232, 234, 238, 0.55) 18px,
+    rgba(232, 234, 238, 0.55) 36px
+  );
+}
+
+.demo-kerb-right {
+  clip-path: polygon(54.3% 0%, 54.9% 0%, 100% 100%, 97.5% 100%);
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(196, 38, 44, 0.55) 0px,
+    rgba(196, 38, 44, 0.55) 18px,
+    rgba(232, 234, 238, 0.55) 18px,
+    rgba(232, 234, 238, 0.55) 36px
+  );
+}
+
+.demo-road-stripes-animated {
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.38) 0px,
+    rgba(255, 255, 255, 0.38) 22px,
+    transparent 22px,
+    transparent 62px
+  );
+}
+
+.demo-road-stripes-paused {
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.25) 0px,
+    rgba(255, 255, 255, 0.25) 22px,
+    transparent 22px,
+    transparent 62px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-shift-active [data-rpm-shift-dot="true"],
+  .hud-shift-active [data-rpm-redline-glow="true"] {
+    animation: none;
+  }
+}
