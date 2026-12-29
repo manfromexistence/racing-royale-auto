@@ -504,7 +504,7 @@ function rankPack(s,before,dt){
       }
       t.place=row.place;t.finished=!!row.finishTime;t.finishTime=row.finishTime
       t.wrecked=row.wrecked;t.health=b[k+12];t.wreckTime=b[k+22]
-      if(old<r.place&&row.place>b[base+4]&&!row.wrecked){s.passes++;r.passed=t;r.toastUntil=s.time+2}
+      if(old<r.place&&row.place>b[base+4]&&!row.wrecked)s.passes++
     }
   }
   r.place=r.player.place

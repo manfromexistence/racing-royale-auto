@@ -72,16 +72,10 @@ export class RaceFlow{
     this.cardModel.textContent=model
     this.cardBadge.textContent=badge
     this.cardSub.textContent=sub
-    this.card.classList.toggle('overtake',kind==='overtake')
     this.card.hidden=false
   }
   showShowcase(car){
     this.setCard('showcase','VERONA  /  SHOWCASE',car.name.toUpperCase(),'GR.3',car.type.toUpperCase()+' · '+car.power+' HP')
-  }
-  showOvertake(name,car,place){
-    const c=car||{}
-    this.setCard('overtake','OVERTAKE',String(name||'RIVAL').toUpperCase(),'P'+(place||''),
-      (c.name||'RIVAL').toUpperCase()+' · '+(c.type||'GT').toUpperCase())
   }
   async start(){
     const a=this.app,s=a.state,f=this.form.elements
@@ -165,11 +159,7 @@ export class RaceFlow{
     this.visible=true
     if(!this.grid){
       if(s.time>.85)this.count.textContent=''
-      if(s.time<r.toastUntil&&r.passed){
-        this.showOvertake(r.passed.name,r.passed.car,r.place)
-      }else{
-        this.card.hidden=true
-      }
+      this.card.hidden=true
     }
     const cam=g.camera,eye=cam.position
     cam.updateMatrixWorld()

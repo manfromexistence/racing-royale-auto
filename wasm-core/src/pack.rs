@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 //  0 d, 1 l, 2 v, 3 finish, 4 rank, 5 leader s, 6 ahead s, 7 behind s,
 //  8 fractional metres, 9 lateral velocity, 10 previous d, 11 grid slot,
 // 12 health (0..100), 13 wrecked state, 14 player_hit_time,
-// 15 player_lateral_impulse, 16 wall_hit_time, 17 wall_impulse,
+// 15 player_lateral_impulse, 16 standard shove or arcade wall time, 17 wall_impulse,
 // 18 push_velocity, 19 yaw_rate, 20 roll, 21 pitch, 22 wreck_time,
 // 23 mass, 24 spin_yaw, 25 reserved.
 const W: usize = 26;
@@ -125,6 +125,11 @@ pub fn pack_collision(bot: usize, dv: f64, lateral: f64, time: f64) {
     } else {
         let push = lateral / mass_of(b, k);
         b[k + 18] = (b[k + 18] as f64 + push).clamp(-16.0, 16.0) as f32;
+        // Keep only the most recent substantial sideways hit for a rail strike.
+        if push.abs() >= 3.0 {
+            b[k + 15] = lateral as f32;
+            b[k + 16] = time as f32;
+        }
     }
 }
 
@@ -370,7 +375,17 @@ pub fn pack_step(n: usize, dt: f64, level: f64, wet: f64, time: f64) {
             l = side * PACK_RAIL_L as f64;
             let out = lv * side;
             let wall_dv = out * (1.0 + PACK_RAIL_BOUNCE as f64);
-            if b[k + 14] < 0.0 && wall_dv >= WRECK_DV {
+            let age = time - b[k + 16] as f64;
+            let shove = if (-0.0001..=0.35).contains(&age) {
+                (side * b[k + 15] as f64 / mass).max(0.0)
+            } else {
+                0.0
+            };
+            if out > 0.0 && b[k + 14] < 0.0 {
+                b[k + 15] = 0.0;
+            }
+            if b[k + 14] < 0.0 && (wall_dv >= WRECK_DV ||
+                (wall_dv >= 5.0 && wall_dv + shove >= WRECK_DV)) {
                 wreck_bot(b, k, side, wall_dv, time);
                 wrecked_now = true;
             } else if out > PACK_WALL_MIN_OUT {

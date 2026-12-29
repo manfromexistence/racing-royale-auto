@@ -50,7 +50,7 @@ assert.equal(w.pack_wrecked(1),1)
 assert.equal(target.wrecked,true)
 assert.equal(hits,0)
 reset()
-w.pack_collision(1,14.9,14500,3)
+w.pack_collision(1,14.9,14500,2)
 b[k+1]=3.7
 w.pack_step(s.race.total,TICK,1,0,3)
 assert.equal(w.pack_wrecked(1),0)
@@ -60,6 +60,21 @@ b[k+1]=3.71
 w.pack_step(s.race.total,TICK,1,0,3)
 assert.equal(w.pack_wrecked(1),1)
 assert.equal(hits,0)
+for(const side of [-1,1]){
+  reset()
+  const t=s.traffic[0]
+  s.d=t.d;s.l=side*1.4;t.l=side*3.1
+  s.vel=t.vel=25;s.sideVel=side*16
+  vehicleContact(s,t)
+  assert.equal(w.pack_wrecked(1),0)
+  scoreRace(s,s.d,TICK)
+  for(let i=0;i<70;i++){
+    stepRace(s,TICK)
+    scoreRace(s,s.d,TICK)
+  }
+  assert.ok(t.wrecked)
+  assert.equal(hits,0)
+}
 s.takedownsEnabled=true
 reset()
 assert.equal(w.pack_apply_hit(1,1.19,2000,1,3),100)
