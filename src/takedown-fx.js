@@ -311,7 +311,7 @@ export class TakedownFX{
     for(const em of this.emitters){
       if(!em.active)continue
       const bot=em.bot
-      if(!bot||!bot.wrecked){em.active=false;em.bot=null;continue}
+      if(!bot||(!bot.wrecked&&!bot.bomb)){em.active=false;em.bot=null;continue}
       const car=trafficPool?.get(bot)
       if(!car)continue
       em.timer-=step

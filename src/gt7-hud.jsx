@@ -3,6 +3,7 @@ import { RacingRoyaleHUD } from '../hud/components/RacingRoyaleHUD';
 import '../hud/app/globals.css';
 import './gt7-hud.css';
 
+
 // Mounts the real GT7 HUD React source (hud/) as a transparent overlay on top
 // of the existing Three.js game. Telemetry is pushed imperatively from the
 // game loop through window.RacingRoyaleHUD (see src/gt7-telemetry.js).

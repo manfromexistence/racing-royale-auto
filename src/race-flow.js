@@ -47,10 +47,12 @@ export class RaceFlow{
     this._sd=new Float64Array(16)
     this._order=new Int32Array(16)
     this._rank=new Int32Array(16)
+    this._halfWidth=new Float32Array(16)
     const dialog=this.dialog=element('dialog',document.body,'rr-menu')
-    dialog.innerHTML='<small>LAGO DI SERA &nbsp; / &nbsp; 4 KM RACE</small><h1>Racing Royale Auto</h1><form><label>Event<select name="event"><option value="race">Point-to-Point Race</option><option value="drive">Free Drive</option><option value="trial">Time Trial</option></select></label><label>Garage<select name="car"></select></label><label>Rivals<select name="bots"><option>6</option><option selected>10</option><option>12</option></select></label><button>START RACE ></button></form><section hidden></section>'
+    dialog.innerHTML='<small>LAGO DI SERA &nbsp; / &nbsp; 4 KM RACE</small><h1>Racing Royale Auto</h1><form><label>Event<select name="event"><option value="race">Point-to-Point Race</option><option value="drive">Free Drive</option><option value="trial">Time Trial</option></select></label><label>Garage<select name="car"></select></label><label>Rivals<select name="bots"><option>6</option><option selected>10</option><option>12</option></select></label><div class="rr-modes"><label><input type="checkbox" name="pressure" checked>Pressure</label><label><input type="checkbox" name="gyro">Gyro</label><label><input type="checkbox" name="haptics" checked>Haptics</label><label><input type="checkbox" name="rig">Cockpit rig</label></div><button>START RACE ></button></form><section hidden></section>'
     const form=this.form=dialog.querySelector('form')
-    const {car,bots}=form.elements
+    const {car,bots,gyro}=form.elements
+    gyro.onchange=()=>app.input.tactile.orient(gyro)
     for(const [i,c] of lineup.entries())car.add(new Option(c.name+'  /  '+c.power+' hp',i))
     car.value=app.state.carId
     form.onchange=()=>{
@@ -87,8 +89,19 @@ export class RaceFlow{
     this.busy=true
     try{
       a.audio.start()
+      a.input.tactile.pressure=f.pressure.checked
+      a.input.tactile.haptics=f.haptics.checked
+      s.rig=f.rig.checked
       if(s.finished)s.started=false
       await a.select(+f.car.value)
+      s.takedownsEnabled=a.features.takedowns&&f.event.value==='race'
+      s.combatEnabled=a.features.combat&&f.event.value==='race'&&!!a.engine?.wasm?.combat_step
+      if(s.combatEnabled){
+        s.combatTint=a.prefs.paints[s.carId]
+        for(let i=0;i<lineup.length;i++)if(i!==s.carId&&!a.game.garage.has(i))await a.game.changeCar(i,a.prefs.paints[i])
+        await a.game.changeCar(s.carId,s.combatTint)
+        a.applyDesign()
+      }
       s.rivalCount=+f.bots.value
       s.packEngine=a.engine
       a.restart(0,f.event.value)
@@ -101,6 +114,7 @@ export class RaceFlow{
         a.game.camIndex=0
         this.showShowcase(s.car)
         for(let i=0;i<s.traffic.length;i++){
+          this.labels[i]._badge=-1
           this.labels[i].lastChild.textContent=s.traffic[i].name
           this.labels[i].classList.remove('wrecked')
         }
@@ -158,6 +172,11 @@ export class RaceFlow{
       }
     }
     const cam=g.camera,eye=cam.position
+    cam.updateMatrixWorld()
+    const width=g.canvas.clientWidth,height=g.canvas.clientHeight
+    if(!width||!height)return
+    const bottom=height-(height<=590?136:165)
+    const cardTop=bottom-102
     const traffic=s.traffic
     let count=0
     // Pass 1: project candidates (only 4 closest ahead/nearby survive).
@@ -166,10 +185,11 @@ export class RaceFlow{
       const car=t&&g.trafficPool.get(t)
       if(this.grid||!t||!t.active||!car){el.hidden=true;continue}
       const dist=eye.distanceTo(car.position)
-      if(t.wrecked||dist>=180||t.d<s.d-38){el.hidden=true;continue}
+      if(t.wrecked||dist>160||t.d<s.d-38){el.hidden=true;continue}
       const v=this.point
-      v.copy(car.position);v.y+=2.05
-      const steps=Math.ceil(dist/7)
+      v.set(0,car.roofHeight+.75,0).applyMatrix4(car.shell.matrixWorld)
+      const hijack=s.race?.combat?.[1]===t.packSlot&&!!t.packSlot
+      const steps=hijack?0:Math.ceil(dist/7)
       let show=true
       for(let j=1;j<steps;j++){
         const u=j/steps
@@ -181,7 +201,7 @@ export class RaceFlow{
         v.project(cam)
         show=Math.abs(v.x)<1&&Math.abs(v.y)<1&&Math.abs(v.z)<1
       }
-      if(show){
+      if(show&&!hijack){
         // Suppress a distant tag when another car fills the same sightline.
         for(let j=0;j<traffic.length;j++){
           const other=g.trafficPool.get(traffic[j])
@@ -193,9 +213,13 @@ export class RaceFlow{
         }
       }
       if(!show){el.hidden=true;continue}
-      this._sx[count]=(1+v.x)*innerWidth*.5
-      this._sy[count]=(1+v.y)*innerHeight*.5
-      this._sd[count]=dist
+      const x=(1+v.x)*width*.5,y=(1-v.y)*height*.5
+      if(y<26||y>=bottom||x<52||x>width-52||x<284&&y<height-162||x>width-205&&y<210||(!this.card.hidden&&y>=cardTop&&x>width-410)){
+        el.hidden=true;continue
+      }
+      this._sx[count]=x
+      this._sy[count]=y
+      this._sd[count]=hijack?0:dist
       this._order[count]=i
       let rank=t.place
       if(!rank&&r.order)for(let m=0;m<r.order.length;m++){
@@ -217,34 +241,37 @@ export class RaceFlow{
       }
       this._sd[j+1]=di;this._order[j+1]=oi;this._sx[j+1]=xi;this._sy[j+1]=yi;this._rank[j+1]=ri
     }
-    const shown=Math.min(count,4)
-    for(let i=shown;i<count;i++)this.labels[this._order[i]].hidden=true
-    // Pass 2: fast 2D vertical de-overlap (push colliding pills 24px apart).
-    // Keep the closest tag anchored and move each subsequent one up
-    // monotonically until it clears every nearer rectangle.
-    for(let i=1;i<shown;i++){
-      for(let pass=0;pass<i;pass++){
-        const y=this._sy[i]
-        for(let j=0;j<i;j++){
-          if(Math.abs(this._sx[i]-this._sx[j])<150&&Math.abs(this._sy[i]-this._sy[j])<24)
-            this._sy[i]=this._sy[j]-24
-        }
-        if(y===this._sy[i])break
+    // Keep roof anchors exact. Occluded labels yield to the nearer driver.
+    let shown=0
+    for(let k=0;k<count;k++){
+      const x=this._sx[k],y=this._sy[k]
+      const rival=traffic[this._order[k]]
+      const half=this._halfWidth[k]=rival.mutation||rival.bomb?85:this._sd[k]===0?65:54
+      let skip=shown>=4
+      for(let j=0;j<k&&!skip;j++){
+        if(this._sy[j]>0&&Math.abs(x-this._sx[j])<half+this._halfWidth[j]+3&&Math.abs(y-this._sy[j])<26)skip=true
       }
-    }
-    for(let k=0;k<shown;k++){
+      if(skip){this.labels[this._order[k]].hidden=true;this._sy[k]=-1;continue}
+      shown++
       const idx=this._order[k],el=this.labels[idx],t=traffic[idx]
+      const badge=t.bomb?5:s.race?.combat?.[1]===t.packSlot&&t.packSlot?4:t.mutation||0
+      if(el._badge!==badge){
+        el._badge=badge
+        el.classList.toggle('rr-hijack',badge===4)
+        el.lastChild.textContent=badge===4?'[E] HIJACK':badge===5?'ROLLING BOMB':(badge===1?'⬡ MIRROR · ':badge===2?'⚡ JUGGERNAUT · ':badge===3?'LOCKED · ':'')+t.name
+      }
       el.hidden=this._sy[k]<24
       el.classList.toggle('wrecked',!!t.wrecked)
       const pos=this._rank[k]
       if(el.rank!==pos){el.rank=pos;el.firstChild.textContent=pos}
-      const op=Math.min(1,(180-this._sd[k])/45)
+      const op=Math.min(1,(160-this._sd[k])/28)
       if(el._op!==op){el._op=op;el.style.opacity=op}
-      const tf='translate('+this._sx[k].toFixed(1)+'px,'+this._sy[k].toFixed(1)+'px) translate(-50%,-100%) scale('+Math.max(.68,1-this._sd[k]*.002).toFixed(2)+')'
+      const tf='translate3d('+this._sx[k].toFixed(1)+'px,'+this._sy[k].toFixed(1)+'px,0) translate(-50%,-100%) scale('+Math.max(.68,1-this._sd[k]*.002).toFixed(2)+')'
       if(el._tf!==tf){el._tf=tf;el.style.transform=tf}
     }
   }
   finish(){
+    this.app.audio.results(true)
     const s=this.app.state,r=s.race
     this.clear()
     const panel=this.dialog.querySelector('section')

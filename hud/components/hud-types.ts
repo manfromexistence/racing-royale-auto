@@ -20,6 +20,10 @@ export interface HudDomRefs {
   fullTrackPath: SVGPathElement | null;
   fullTrackRivals: SVGGElement | null;
   finishFlag: SVGGElement | null;
+  heat: SVGPathElement | null;
+  rig: HTMLElement | null;
+  inventory: HTMLElement | null;
+  wager: HTMLElement | null;
   steeringDot: HTMLElement | null;
   progressLabel: HTMLElement | null;
   takedownBanner: HTMLElement | null;

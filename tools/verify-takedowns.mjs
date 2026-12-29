@@ -28,6 +28,39 @@ function reset(){
   s.time=s.race.elapsed=3
 }
 const b=engine.view(),k=w.pack_index()+w.pack_stride()
+// Normal racing still resolves contact without entering the HP / DNF path.
+reset()
+const rival=s.traffic[0]
+s.d=rival.d;s.l=1.4;rival.l=3.1
+s.vel=rival.vel=25;s.sideVel=11
+vehicleContact(s,rival)
+assert.equal(w.pack_health(1),100)
+assert.equal(w.pack_wrecked(1),0)
+assert.equal(hits,0)
+assert.ok(b[k+18]>0)
+reset()
+for(let i=0;i<12;i++)w.pack_collision(1,2,0,s.race.elapsed)
+assert.equal(w.pack_health(1),100)
+const target=s.traffic[0]
+s.d=target.d;s.l=1.4;target.l=3.1
+s.vel=target.vel=25;s.sideVel=42
+vehicleContact(s,target)
+scoreRace(s,s.d,TICK)
+assert.equal(w.pack_wrecked(1),1)
+assert.equal(target.wrecked,true)
+assert.equal(hits,0)
+reset()
+w.pack_collision(1,14.9,14500,3)
+b[k+1]=3.7
+w.pack_step(s.race.total,TICK,1,0,3)
+assert.equal(w.pack_wrecked(1),0)
+reset()
+w.pack_collision(1,14.9,14.9*b[k+23],3)
+b[k+1]=3.71
+w.pack_step(s.race.total,TICK,1,0,3)
+assert.equal(w.pack_wrecked(1),1)
+assert.equal(hits,0)
+s.takedownsEnabled=true
 reset()
 assert.equal(w.pack_apply_hit(1,1.19,2000,1,3),100)
 assert.equal(w.pack_wall_hit(1,6000,1,3.2),0)

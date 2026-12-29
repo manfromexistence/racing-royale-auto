@@ -225,12 +225,17 @@ export function buildGt7Telemetry(app) {
   packet.maxRpm = maxRpm;
   packet.redlineRpm = maxRpm * 0.92;
   packet.gear = gear;
+  packet.combat = race?.combat;
   packet.suggestedGear = race?.suggested || 0;
   packet.takedowns = s.takedowns || 0;
   packet.takedownName = s.takedownUntil && s.time < s.takedownUntil ? (s.takedownName || '') : '';
   packet.transmission = transmission;
   packet.throttle = throttle;
   packet.brake = brake;
+  packet.rig=!!s.rig;
+  packet.rumble=s.ride?.vibration||0;
+  packet.lever=s.hand||0;
+  packet.safety=!!s.safety;
   packet.boostKpa = boostKpa;
   packet.fuelPct = fuelPct;
   packet.odometerKm = odometerKm;
@@ -238,8 +243,8 @@ export function buildGt7Telemetry(app) {
   packet.totalCars = race ? race.total : 1;
   packet.lap = lap;
   packet.totalLaps = totalLaps;
-  packet.lapTimeMs = lapTimeMs;
-  packet.totalTimeMs = Math.max(0, (s.time || 0) * 1000);
+  packet.lapTimeMs = race ? (race.player.finishTime ?? race.elapsed)*1000 : lapTimeMs;
+  packet.totalTimeMs = race ? packet.lapTimeMs : Math.max(0, (s.time || 0) * 1000);
   packet.lastLapMs = lastSplit != null ? lastSplit * 1000 : null;
   packet.bestLapMs = bestSplit != null ? bestSplit * 1000 : null;
   packet.historyLap = splits.length || lap;

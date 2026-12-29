@@ -1,5 +1,6 @@
 'use client';
 
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
@@ -80,7 +81,7 @@ export function RacingRoyaleHUD({
     fullTrackOutline: null,
     fullTrackPath: null,
     fullTrackRivals: null,
-    finishFlag:null, steeringDot:null, progressLabel:null,
+    rig:null, heat:null, inventory:null, wager:null, finishFlag:null, steeringDot:null, progressLabel:null,
     takedownBanner:null, takedownName:null, takedownCounter:null,
     fullTrackPlayer: null,
     windArrow: null,
@@ -158,17 +159,16 @@ export function RacingRoyaleHUD({
   // High-frequency telemetry NEVER goes through React state. Game frames write
   // into this pending object (useRef), and a single requestAnimationFrame
   // callback flushes the merged packet straight into the DOM/SVG refs.
-  const pendingRef = useRef<Partial<TelemetryData> | null>(null);
+  const pendingRef = useRef<Partial<TelemetryData>>({});
   const flushRef = useRef<number | null>(null);
   const pushTelemetry = useCallback((incoming: Partial<TelemetryData>) => {
-    const pending = pendingRef.current ?? (pendingRef.current = {});
+    const pending = pendingRef.current;
     Object.assign(pending, incoming);
     if (flushRef.current !== null) return;
     flushRef.current = requestAnimationFrame(() => {
       flushRef.current = null;
       const packet = pendingRef.current;
-      pendingRef.current = null;
-      if (packet) applyTelemetryToDom(refs.current, cacheRef.current, packet, performance.now());
+      applyTelemetryToDom(refs.current, cacheRef.current, packet, performance.now());
     });
   }, []);
 
@@ -221,7 +221,7 @@ export function RacingRoyaleHUD({
       },
       setVisible: (visible) => setHudVisible(Boolean(visible)),
       reset: () => {
-        pendingRef.current = null;
+        pendingRef.current = {};
         const fresh = createInitialTelemetry();
         cacheRef.current.lastTowerSignature = '';
         cacheRef.current.lastTrackSignature = '';
@@ -347,7 +347,9 @@ export function RacingRoyaleHUD({
       data-demo-bg={isDemoMode && showAsphaltBg ? 'asphalt' : 'transparent'}
       data-game-embedded={embedGame ? 'true' : 'false'}
     >
-      {/* Real cloned racing-royale-auto (Strada) WebGL 2 / Three.js game */}
+      <div className="rr-combat">
+        <div ref={el=>{refs.current.wager=el}} />
+      </div>
       {embedGame && (
         <iframe
           src="/game/index.html?gt7=1"
@@ -515,9 +517,9 @@ export function RacingRoyaleHUD({
             ============================================================ */}
         <section
           className={`absolute left-1/2 -translate-x-1/2 transition-all ${
-            isDemoMode ? 'top-[14%] sm:top-[16%]' : 'top-[5%] sm:top-[14%]'
+            isDemoMode ? 'top-[14%] sm:top-[16%]' : 'top-[3%]'
           }`}
-          aria-label="Current lap time"
+          aria-label="Race clock"
         >
           <div className="hud-timer-pill px-4 sm:px-6 py-1 sm:py-1.5 border border-white/15 rounded-[2px]">
             <span
@@ -620,7 +622,7 @@ export function RacingRoyaleHUD({
           </div>
 
           {/* Sector / Lap history row */}
-          <div className="hidden sm:flex items-center gap-2 pr-1 mt-1">
+          <div className="flex items-center gap-2 pr-1 mt-1">
             <div
               ref={(el) => {
                 refs.current.historyLapBadge = el;
@@ -643,6 +645,12 @@ export function RacingRoyaleHUD({
         {/* ============================================================
             5. BOTTOM-LEFT: Total / Current Time
             ============================================================ */}
+
+
+        {/* ============================================================
+            BOTTOM INSTRUMENT CLUSTER (Zones 6, 7, 8)
+            Anchored symmetrically across bottom center
+            ============================================================ */}
         <section
           className="hidden md:block absolute left-5 bottom-4"
           aria-label="Total session time"
@@ -656,11 +664,22 @@ export function RacingRoyaleHUD({
             2:35.650
           </span>
         </section>
-
-        {/* ============================================================
-            BOTTOM INSTRUMENT CLUSTER (Zones 6, 7, 8)
-            Anchored symmetrically across bottom center
-            ============================================================ */}
+      <div className="rr-rig" ref={el=>{refs.current.rig=el}} hidden>
+        <svg viewBox="0 0 100 100" aria-label="Steering and shift lights">
+          <defs><pattern id="rr-carbon" width="6" height="6" patternUnits="userSpaceOnUse">
+            <rect width="6" height="6" fill="#27272a"/><path d="M0 0L6 6M0 6L6 0" stroke="#52525b" strokeWidth="1.4"/>
+          </pattern></defs>
+          <circle cx="50" cy="50" r="40" stroke="#d4d4d8" strokeWidth="15" fill="none"/>
+          <circle cx="50" cy="50" r="40" stroke="url(#rr-carbon)" strokeWidth="13" fill="none"/>
+          <path d="M10 43H90L59 60L55 90H45L41 60Z" fill="url(#rr-carbon)" stroke="#b1c7d6"/>
+          <circle cx="50" cy="50" r="12" fill="#0b1521" stroke="#a0b3cd"/>
+          <path d="M50 3V16" stroke="white" strokeWidth="4"/>
+          <g>{Array.from({length:9},(_,i)=><circle key={i} cx={22+7*i} cy={20+Math.pow(i-4,2)*.6} r="2.8" fill={i<4?'#52ffc6':i<7?'#ffd054':'#ff3434'}/>)}</g>
+        </svg>
+        <i aria-label="Brake"/><i aria-label="Throttle"/>
+        <button type="button" data-rig="lever" aria-label="Pull down to drift"><span/>DRIFT</button>
+        <button type="button" data-rig="fire" hidden aria-label="Fire rocket and hold for overdrive"><span/>FIRE</button>
+      </div>
         <div className="absolute inset-x-0 bottom-2 sm:bottom-3.5 flex items-end justify-center gap-2.5 sm:gap-5 px-2">
           {/* ==========================================================
               6. BOTTOM-CENTER-LEFT: Tire Wear, Fuel Arc, Odometer, Assists
@@ -898,6 +917,7 @@ export function RacingRoyaleHUD({
                 fill="#ff1f2e"
                 style={{ opacity: 0.75 }}
               />
+              <path ref={el=>{refs.current.heat=el}} d={RPM_ARC_PATH} transform="translate(0 -9)" pathLength="100" strokeDasharray="0 100" stroke="#ff540e" strokeWidth="4" fill="none" className="rr-heat"/>
               {/* Background track */}
               <path
                 d={RPM_ARC_PATH}
@@ -1178,10 +1198,10 @@ export function RacingRoyaleHUD({
             </div>
           </section>
         </div>
-
-        {/* ============================================================
-            9. BOTTOM-RIGHT: Multi-Function Display (MFD)
-            ============================================================ */}
+      <div className="rr-inventory" hidden ref={el=>{refs.current.inventory=el}} aria-label="Combat equipment">
+        {['M12 21L4 13Q0 3 8 4L12 7L16 4Q24 3 20 13Z','M14 2L4 14H11L9 22L20 9H13Z','M12 2Q21 11 19 16Q12 26 5 16Q3 12 8 8L10 13Z','M12 2L21 6V12Q20 18 12 22Q4 18 3 12V6Z','M5 17L14 5L21 3L19 10L8 20L3 21Z'].map((path,i)=>
+          <span key={path}><svg viewBox="0 0 24 24"><path d={path}/></svg><b>{['HP','N₂O','HEAT','SHIELD','[F]'][i]}</b><strong/><i/></span>)}
+      </div>
         <section
           className="hidden sm:flex absolute right-4 sm:right-5 bottom-3 flex-col items-center w-[150px]"
           aria-label="Multi-function display"

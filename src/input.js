@@ -4,7 +4,7 @@ import {Feedback} from './feedback.js'
 
 const commands={
   Escape:'pause',KeyP:'photo',KeyH:'hud',KeyC:'camera',KeyV:'pilot',
-  KeyM:'sound',KeyN:'next',KeyF:'full',KeyR:'recover',KeyX:'upshift',KeyZ:'downshift'
+  KeyL:'sound',KeyN:'next',KeyF:'full',KeyR:'recover',KeyX:'upshift',KeyZ:'downshift'
 }
 const directions={
   ArrowLeft:'left',ArrowRight:'right',ArrowUp:'throttle',ArrowDown:'brake',
@@ -30,6 +30,24 @@ export class Input {
       if(app.flow?.dialog.open||e.metaKey||e.ctrlKey||e.altKey||!app.ready||e.target?.closest?.('input,textarea,select,[contenteditable]'))return
       this.controller=false
       const code=e.code
+      if(!app.menu.page&&this.tactile&&(code==='KeyM'||code==='KeyK')){
+        e.preventDefault()
+        if(!e.repeat){
+          if(code==='KeyM')this.tactile.lock()
+          else app.state.rig=!app.state.rig
+        }
+        return
+      }
+      if(!app.menu.page&&app.state?.race?.combat){
+        const bit=code==='KeyE'?1:code==='KeyQ'?4:code==='KeyF'?8:code==='KeyX'||code==='ShiftLeft'||code==='ShiftRight'?2:code==='KeyJ'?16:0
+        if(bit){
+          e.preventDefault()
+          if(code==='KeyX'&&app.state.manual&&!e.repeat)app.action('upshift')
+          if(!e.repeat)app.state.combatKeys=(app.state.combatKeys||0)|bit
+          if(bit&26)this.keys.add(code)
+          return
+        }
+      }
       if(!(directions[code]||commands[code]||menuKeys.has(code)&&app.menu.page))return
       e.preventDefault()
       if(!e.repeat)unlock()
@@ -59,6 +77,9 @@ export class Input {
   }
   clear(){
     this.feedback.stop()
+    this.tactile?.reset()
+    if(this.tactile?.mouse)document.exitPointerLock()
+    if(this.app.state)this.app.state.combatKeys=this.app.state.combatHeld=0
     this.keys.clear()
     this.deck.clear()
     this.values.turn=this.values.throttle=this.values.brake=this.values.hand=this.values.look=this.values.back=0
@@ -110,8 +131,10 @@ export class Input {
       break
     }
     this.feedback.attach(app.prefs.vibration&&this.controller&&!app.menu.page?this.pad:null)
-    for(const code of this.keys)apply(directions[code])
+    if(this.app.state?.race?.combat)this.app.state.combatHeld=(this.keys.has('KeyX')||this.keys.has('ShiftLeft')||this.keys.has('ShiftRight')?2:0)|(this.keys.has('KeyJ')?16:0)|(this.keys.has('KeyF')?8:0)
+    for(const code of this.keys)if(directions[code])apply(directions[code])
     this.deck.read(v)
+    this.tactile?.read(v)
     v.turn=clamp(v.turn,-1,1)
     v.look=clamp(v.look,-1,1)
     return v

@@ -280,6 +280,11 @@ pub struct BodyState {
     pub racing: bool,
     pub active: f64,
     pub slip: f64,
+    pub boost: f64,
+    pub combat: bool,
+    pub rev_bonus: f64,
+    pub mag: bool,
+    pub no_brakes: bool,
     pub wheel_spin_avg: f64,
     pub slip_ratio_front: f64,
     pub slip_ratio_rear: f64,
@@ -297,7 +302,7 @@ impl BodyState {
             alignment: 0.0, front_wheel: 0.0, rear_wheel: 0.0, wheel: 0.0, ax: 0.0, ay: 0.0,
             lat: 0.0, slide: 0.0, normal_g: 1.0, tcs: 0.0, abs: 0.0, front_slip: 0.0,
             rear_slip: 0.0, slip_ratio: 0.0, brake_light: 0.0, reverse_light: 0.0,
-            started: false, racing: false, active: 0.0, slip: 0.0, wheel_spin_avg: 0.0,
+            started: false, racing: false, active: 0.0, slip: 0.0, boost:0.0, combat:false, rev_bonus:0.0, mag:false, no_brakes:false, wheel_spin_avg: 0.0,
             slip_ratio_front: 0.0, slip_ratio_rear: 0.0,
         }
     }
@@ -390,7 +395,7 @@ fn set_ratio(b: &mut BodyState, cfg: &CarCfg, snap: bool) -> f64 {
         }
     } else {
         b.request = 0.0;
-        let point = 0.819 + 0.15 * b.throttle;
+        let point = 0.819 + (if b.combat {0.19} else {0.15}) * b.throttle;
         while next > 0 && next < count as i32 && speed > gears[(next - 1) as usize] * point {
             next += 1;
         }
@@ -542,16 +547,21 @@ pub fn substep(b: &mut BodyState, input: Controls, dt: f64) {
         return;
     }
     let car_id = b.car_id.clamp(0, 2) as usize;
-    let cfg = &SETUPS[car_id];
-    let car = &CARS[car_id];
+    let mut tuned=SETUPS[car_id];
+    let mut spec=CARS[car_id];
+    tuned.redline += b.rev_bonus;
+    spec.speed *= 1.0+b.boost;
+    let cfg=&tuned;
+    let car=&spec;
 
     let gas = if b.wrecked { 0.0 } else { input.throttle.clamp(0.0, 1.0) };
     b.throttle = damp(b.throttle, gas, if gas > b.throttle { 19.0 } else { 31.0 }, dt);
-    let hand_in = if b.wrecked { 0.0 } else { input.hand.clamp(0.0, 1.0) };
+    let hand_in = if b.wrecked || b.no_brakes { 0.0 } else { input.hand.clamp(0.0, 1.0) };
     b.hand = damp(b.hand, hand_in, if hand_in > b.hand { 13.0 } else { 8.0 }, dt);
-    let stop_in = if b.wrecked { 0.83 } else { input.brake.clamp(0.0, 1.0) };
+    let stop_in = if b.wrecked { 0.83 } else if b.no_brakes { 0.0 } else { input.brake.clamp(0.0, 1.0) };
     b.brake = damp(b.brake, stop_in, 26.0, dt);
-    let turn_in = if b.wrecked { 0.0 } else { input.turn.clamp(-1.0, 1.0) };
+    let turn_in = if b.wrecked || b.mag { 0.0 } else { input.turn.clamp(-1.0, 1.0) };
+    if b.no_brakes && !b.wrecked { b.hand = 0.0; b.brake = 0.0; }
     let angle_rate = if b.autopilot {
         19.0
     } else if turn_in == 0.0 {
@@ -791,6 +801,8 @@ pub fn read_input(buf: &[f32], slot: usize) -> BodyState {
     let base = slot * INPUT_STRIDE;
     let f = |i: usize| buf[base + i] as f64;
     let b = |i: usize| buf[base + i] > 0.5;
+    let combat = b(56);
+    let effect = |j: usize| if combat { buf[crate::COMBAT + j] as f64 } else { 0.0 };
     BodyState {
         car_id: f(I_CAR_ID).round() as i32,
         d: f(I_D),
@@ -845,7 +857,8 @@ pub fn read_input(buf: &[f32], slot: usize) -> BodyState {
         started: b(I_STARTED),
         racing: b(I_RACING),
         active: f(I_ACTIVE),
-        slip: f(I_SLIP),
+        slip: f(I_SLIP), boost: effect(13), combat, rev_bonus: effect(12),
+        mag: effect(6) != 0.0, no_brakes: effect(15) == 1.0,
         wheel_spin_avg: 0.0,
         slip_ratio_front: 0.0,
         slip_ratio_rear: 0.0,
@@ -949,4 +962,8 @@ pub fn write_output(buf: &mut [f32], slot: usize, b: &BodyState, prev: &BodyStat
     o(O_ROLL, roll_est);
     o(O_HEAVE, (1.0 - b.normal_g) * 0.067);
     o(O_SLIP, b.slip);
+    // Live force feedback channels: peak tire slip and shoulder contact.
+    o(77, b.slip_ratio_front.max(b.slip_ratio_rear));
+    let edge = b.l.abs()+0.82;
+    o(78, if b.vel.abs()>4. && (3.72..4.36).contains(&edge) {1.} else {0.});
 }

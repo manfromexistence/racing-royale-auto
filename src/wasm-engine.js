@@ -220,6 +220,7 @@ export class WasmEngine {
     s.wheel = view[base + O.WHEEL];
     s.lamps = view[base + O.LAMPS];
     s.slip = view[base + O.SLIP];
+    s.tireBuzz=view[base+77];s.curb=view[base+78];
   }
 
   // Called by chassis.js stepChassis for every player / race-AI body.
@@ -230,6 +231,8 @@ export class WasmEngine {
     const ib = this.inBase[slot];
     const ob = this.outBase[slot];
     this.writeInput(body, ib, view);
+    const combat=body.race?.combat;
+    view[ib+56]=combat?1:0;
     const throttle = num(input?.throttle);
     const brake = num(input?.brake);
     const turn = num(input?.turn);

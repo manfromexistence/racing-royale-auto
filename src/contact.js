@@ -27,7 +27,7 @@ function proxy(out,s,isPlayer){
   const id=isPlayer?s.carId:s.id
   const angle=heading(s.d)+s.yaw+(!isPlayer&&s.sign<0?PI:0)
   const c=cos(angle),r=sin(angle),u=isPlayer?s.vel:s.speed,v=s.sideVel
-  const mass=lineup[id].weight
+  const mass=lineup[id].weight*(s.mutation===2?1.5:1)
   out.s=s;out.id=id;out.isPlayer=isPlayer
   out.x=-proxyPos.z;out.y=proxyPos.x;out.c=c;out.r=r
   out.im=1/mass;out.ii=1/(mass*setup[id].inertia)
@@ -235,7 +235,13 @@ function solve(a,b,{nx,ny,depth,x,y},railSide,rails,station){
       // including tangential friction, before the sound cooldown filters it.
       const h=heading(b.s.d)
       const lateral=jy*cos(h)-jx*sin(h)
-      a.s.packEngine.wasm.pack_apply_hit(b.s.packSlot,otherDeltaV,Math.abs(lateral),Math.sign(lateral),a.s.race.elapsed)
+      const ram=a.s.race.combat&&Math.abs(lateral)>900
+      if(a.s.race.takedownsEnabled)a.s.packEngine.wasm.pack_apply_hit(b.s.packSlot,otherDeltaV,Math.abs(lateral)*(ram?1.35:1),Math.sign(lateral),a.s.race.elapsed)
+      else a.s.packEngine.wasm.pack_collision(b.s.packSlot,otherDeltaV,lateral,a.s.race.elapsed)
+      if(ram&&a.s.time>=(a.s.nextRam||0)){
+        a.s.nextRam=a.s.time+.16
+        a.s.event('ram',Math.sign(lateral))
+      }
     }else if(otherDeltaV>=WRECK_DELTA_V)b.s.wrecked=true
   }
   if(rails&&railSide)rails.strike(station,railSide,deltaV,speed,scrape,a.s.railPaint)
@@ -258,6 +264,14 @@ function solve(a,b,{nx,ny,depth,x,y},railSide,rails,station){
   }
   const s=a.s
   if(scrape)s.scrape=max(s.scrape,clamp(abs(speedTangent)*.046,0,1))
+  if(railSide&&scrape){
+    s.railSide=railSide
+    s.railUntil=s.time+.11
+    if(s.race?.combat&&s.time>=(s.nextRail||0)){
+      s.nextRail=s.time+.072
+      s.event('railSparks',railSide)
+    }
+  }
   const fresh=!s.contact||s.contact.other!==(b?.s??null)||railSide&&railSide!==s.contact.side
   if(deltaV<.145&&!(scrape&&fresh))return
   const dx=b?nx*depth*.5:0,dy=b?ny*depth*.5:0

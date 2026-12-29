@@ -93,6 +93,11 @@ export interface TelemetryData {
   progressPct?: number;
   remaining?: number;
   steering?: number;
+  rig?: boolean;
+  rumble?: number;
+  lever?: number;
+  safety?: boolean;
+  combat?: Float32Array;
   suggestedGear?: number;
   takedowns?: number;
   takedownName?: string;

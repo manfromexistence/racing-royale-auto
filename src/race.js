@@ -391,6 +391,7 @@ export function scoreRace(s,before,dt){
 
 function initPack(s){
   const r=s.race,e=s.packEngine,b=e.view()
+  r.takedownsEnabled=!!(s.takedownsEnabled||s.combatEnabled)
   r.base=e.wasm.pack_index()
   r.width=e.wasm.pack_stride()
   r.slots=[r.player,...r.order.filter(row=>!row.player)]
@@ -407,15 +408,49 @@ function initPack(s){
     b[k+14]=b[k+16]=-1000
     b[k+23]=car?lineup[car.carId]?.weight||1450:s.car.weight
   }
+  if(s.combatEnabled&&e.wasm.combat_step){
+    e.wasm.combat_reset(r.total,Math.floor(Math.random()*65521))
+    const start=e.wasm.combat_index()
+    r.combat=e.view().subarray(start,start+576)
+    for(let i=0;i<r.total;i++)r.combat[49+i*16]=r.slots[i].carId
+  }
   rankPack(s,s.d,0)
+}
+
+function advanceCombat(s,b,e,r,dt,time){
+  const c=r.combat,k=r.base,u=s.combatInput
+  b[k]=s.d;b[k+1]=s.l;b[k+2]=s.vel
+  e.wasm.combat_step(r.total,dt,time,s.combatKeys|s.combatHeld,u?.throttle||0,u?.turn||0,s.rpm/s.maxRPM,s.wrecked)
+  s.combatKeys=0
+  s.d=b[k];s.l=b[k+1];s.vel=b[k+2]
+  if(c[6])s.yaw=s.rot=s.sideVel=0
+  if(c[2]){
+    const row=r.slots[c[2]],t=row.car,old=s.carId,tint=s.combatTint,rail=s.railPaint
+    s.select(c[49],true)
+    s.combatTint=t.tint;s.railPaint=t.railPaint
+    s.yaw=s.rot=s.sideVel=0
+    t.id=t.carId=t.variant=row.carId=old
+    t.car=lineup[old];t.tint=row.tint=tint;t.railPaint=rail
+    t.swapVisual=true
+    s.event('hijack',t)
+  }
+  if(c[19]&&!s.wrecked){
+    s.wrecked=true;s.wreckTime=s.throttle=0
+    s.event('detonation')
+  }
 }
 
 function advancePack(s,dt){
   const r=s.race,e=s.packEngine,b=e.view()
   const time=(r.elapsed||0)+dt
   e.wasm.pack_step(r.total,dt,r.difficulty,s.wetness||0,time)
+  if(r.combat)advanceCombat(s,b,e,r,dt,time)
   for(let i=1;i<r.total;i++){
     const t=r.slots[i].car,k=r.base+i*r.width
+    if(r.combat){
+      const q=48+i*16
+      t.mutation=r.combat[q+5];t.bomb=r.combat[q+4];t.cause=b[k+25]
+    }
     const prevVelocity=t.vel
     t.before=t.d
     t.time+=dt
@@ -462,7 +497,8 @@ function rankPack(s,before,dt){
     row.wrecked=!!(t&&b[k+13]>.5)
     r.order[row.place-1]=row
     if(t){
-      if(row.wrecked&&!t.takedownReported){
+      if(!row.wrecked)t.takedownReported=false
+      if(r.takedownsEnabled&&row.wrecked&&!t.takedownReported&&t.cause!==5){
         t.takedownReported=true
         s.event('takedown',{bot:t,name:t.name,carId:t.carId,tint:t.tint,d:t.d,l:t.l,yaw:t.yaw,speed:t.vel,side:Math.sign(b[k+20])||1})
       }

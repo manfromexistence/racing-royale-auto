@@ -85,8 +85,9 @@ fn mass_of(b: &[f32], k: usize) -> f64 {
     }
 }
 
-fn wreck_bot(b: &mut [f32], k: usize, side: f64, dv: f64, time: f64) {
+pub(crate) fn wreck_bot(b: &mut [f32], k: usize, side: f64, dv: f64, time: f64) {
     let v = b[k + 2] as f64;
+    b[k+25]=1.0;
     b[k + 13] = 1.0;
     b[k + 22] = 0.0;
     b[k + 24] = 0.0;
@@ -101,6 +102,30 @@ fn wreck_bot(b: &mut [f32], k: usize, side: f64, dv: f64, time: f64) {
     b[k + 2] = (v * 0.72).max(0.4) as f32;
     b[k + 12] = 0.0;
     b[k + 16] = time as f32;
+}
+
+// Normal racing uses actual changes in velocity, not the arcade HP counter.
+// Match WRECK_DELTA_V in contact.js. A light rub cannot accumulate a KO.
+const WRECK_DV: f64 = 15.0;
+
+#[wasm_bindgen]
+pub fn pack_collision(bot: usize, dv: f64, lateral: f64, time: f64) {
+    if bot == 0 || bot >= MAX_CARS || !dv.is_finite() || dv <= 0.0
+        || !lateral.is_finite() || !time.is_finite()
+    {
+        return;
+    }
+    let b = &mut buffer_mut().data[PACK..];
+    let k = bot * W;
+    if b[k + 13] > 0.5 || b[k + 3] > 0.0 {
+        return;
+    }
+    if dv >= WRECK_DV {
+        wreck_bot(b, k, lateral.signum(), dv, time);
+    } else {
+        let push = lateral / mass_of(b, k);
+        b[k + 18] = (b[k + 18] as f64 + push).clamp(-16.0, 16.0) as f32;
+    }
 }
 
 /// Report a player -> bot impact. `lateral_impulse` is the lateral component
@@ -200,7 +225,7 @@ pub fn pack_step(n: usize, dt: f64, level: f64, wet: f64, time: f64) {
     let mut next = [DVec2::ZERO; 17];
     for i in 1..n {
         let k = i * W;
-        if b[k + 13] > 0.5 {
+        if b[k + 13] > 0.5 || b[k + 25] < 0. {
             continue; // WRECKED: no more spline-following AI
         }
         let d = b[k] as f64 + b[k + 8] as f64;
@@ -266,6 +291,7 @@ pub fn pack_step(n: usize, dt: f64, level: f64, wet: f64, time: f64) {
     }
     for i in 1..n {
         let k = i * W;
+        if b[k + 25] < 0. { b[k] += b[k+2] * dt as f32; continue; }
         let mass = mass_of(b, k);
         if b[k + 13] > 0.5 {
             // WRECKED physics: spin out, tilt, scrape along the guardrail and die.
@@ -343,7 +369,11 @@ pub fn pack_step(n: usize, dt: f64, level: f64, wet: f64, time: f64) {
             let side = if l >= 0.0 { 1.0 } else { -1.0 };
             l = side * PACK_RAIL_L as f64;
             let out = lv * side;
-            if out > PACK_WALL_MIN_OUT {
+            let wall_dv = out * (1.0 + PACK_RAIL_BOUNCE as f64);
+            if b[k + 14] < 0.0 && wall_dv >= WRECK_DV {
+                wreck_bot(b, k, side, wall_dv, time);
+                wrecked_now = true;
+            } else if out > PACK_WALL_MIN_OUT {
                 wrecked_now = wall_contact(b, k, mass * out, side, time);
             }
             if out > 0.0 {
@@ -383,7 +413,7 @@ pub fn pack_rank(n: usize, time: f64, dt: f64, car: usize) {
         let k = i * W;
         let old = b[k + 10];
         let d = b[k];
-        if b[k + 13] < 0.5 && d >= FINISH && b[k + 3] == 0.0 {
+        if b[k + 13] < 0.5 && b[k+25]>=0. && d >= FINISH && b[k + 3] == 0.0 {
             let fraction = ((FINISH - old) / (d - old).max(0.00001)).clamp(0.0, 1.0);
             b[k + 3] = ((time - dt) as f32 + dt as f32 * fraction).max(0.00001);
         }

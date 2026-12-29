@@ -16,6 +16,7 @@
 //! [1312 .. 1756) PACK: 17 records x 26 floats (AI + takedown state) and two brake prompt fields.
 
 mod pack;
+mod combat;
 mod physics;
 mod road;
 
@@ -29,7 +30,8 @@ const SCRATCH_BASE: usize = OUTPUT_BASE + MAX_BODIES * OUTPUT_STRIDE; // 1280
 const SCRATCH_LEN: usize = 32;
 const PACK: usize = SCRATCH_BASE + SCRATCH_LEN;
 const PACK_STRIDE: usize = pack::pack_stride_const();
-const BUF_LEN: usize = PACK + PACK_STRIDE * 17 + 2;
+const COMBAT:usize=PACK+PACK_STRIDE*17+2;
+const BUF_LEN:usize=COMBAT+combat::SIZE;
 
 // Scratch layout (offsets from SCRATCH_BASE):
 const SC_EVAL: usize = 0; // 0..8: x,y,z,heading,grade,curve,bank,altitude
@@ -433,4 +435,16 @@ pub fn scratch_get(offset: usize) -> f32 {
         return 0.0;
     }
     buffer_ref().data[SCRATCH_BASE + offset]
+}
+
+/// Integrate relative pointer motion at the chassis rate. Front slip is in
+/// radians. Beyond peak grip, progressively steer into the rear slide.
+#[wasm_bindgen]
+pub fn mouse_steer(previous:f32, dx:f32, front:f32, rear:f32, dt:f32) -> f32 {
+    let load=(front.abs()/8_f32.to_radians()).min(1.);
+    let gain=0.0055/(1.+2.1*load*load);
+    let slide=((rear.abs()-0.08)/0.28).clamp(0.,1.);
+    let target=-rear.signum()*slide*0.68;
+    let align=1.-(-(1.6+slide*5.)*dt.clamp(0.,0.05)).exp();
+    (previous+(target-previous)*align+dx*gain).clamp(-1.,1.)
 }

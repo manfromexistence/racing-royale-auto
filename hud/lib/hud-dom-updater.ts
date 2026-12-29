@@ -161,7 +161,8 @@ function syncCirclePool(
 
 function renderTimingTowerDom(
   container: HTMLElement,
-  data: TelemetryData
+  data: TelemetryData,
+  rebuild: boolean
 ) {
   const rows = buildTimingTowerRows(
     data.leaderboard,
@@ -171,6 +172,17 @@ function renderTimingTowerDom(
     data.playerGapSec
   );
 
+  // A gap tick should not discard every flag SVG and standings row.
+  if(!rebuild && container.childElementCount===rows.length){
+    for(let i=0;i<rows.length;i++){
+      const row=rows[i];
+      if(row.type==='gap'||row.entry?.isPlayer){
+        setText(container.children[i].lastElementChild as HTMLElement,
+          row.type==='gap'?row.gapText??'':row.entry?.gapText??'+ 0.000');
+      }
+    }
+    return;
+  }
   let html = '';
   for (const row of rows) {
     if (row.type === 'gap') {
@@ -271,6 +283,40 @@ export function applyTelemetryToDom(
   const stage=data.remaining!=null;
   setText(refs.progressLabel,stage?'PROGRESS':'LAP');
   setText(refs.lapValue,stage?Math.floor(data.progressPct??0)+'%':String(Math.max(1,Math.round(data.lap))));
+  const c=data.combat;
+  if(refs.rig){
+    if(refs.rig.hidden===!!data.rig)refs.rig.hidden=!data.rig;
+    if(data.rig){
+      const parts=refs.rig.children;
+      const wheel=parts[0] as SVGElement;
+      setStyle(wheel,'transform','translateY('+((data.rumble||0)*270).toFixed(1)+'px) rotate('+((data.steering||0)*145).toFixed(1)+'deg)');
+      const leds=wheel.lastElementChild!.children;
+      const level=(data.rpm/Math.max(1,data.maxRpm)-.53)*20;
+      for(let i=0;i<9;i++)setAttr(leds[i],'opacity',i<level?'1':'.17');
+      for(let i=1;i<=2;i++)setStyle(parts[i] as HTMLElement,'transform','scaleY('+(1-.45*(i===1?data.brake:data.throttle)).toFixed(2)+')');
+      refs.rig.classList.toggle('hot',!!c?.[42]);
+      parts[3].classList.toggle('pulled',(data.lever||0)>.1);
+      const fire=parts[4] as HTMLElement;
+      if(fire.hidden===!!c)fire.hidden=!c;
+      parts[4].classList.toggle('pulled',!!data.safety||!!c?.[5]||!!c?.[32]);
+    }
+  }
+  setAttr(refs.heat,'stroke-dasharray',(c?.[4]||0).toFixed(1)+' 100');
+  refs.tachHousing?.classList.toggle('rr-vamp',!!c?.[12]);
+  const mod=c?.[15];
+  const label=mod===1?'NO BRAKES +35%':mod===2?'1 HP GLASS CANNON':'PERMA-MELTDOWN';
+  setText(refs.wager,!c?'':c[46]?'SHIELD +8s · ROCKETS +2':c[33]?'ELECTRIC COUNTER':mod?'BLOOD WAGER · '+label+' — '+c[16].toFixed(1)+'s':
+    c[17]?'WAGER WON':c[18]?'+25% SURGE · '+c[18].toFixed(1)+'s':c[40]?'SAFE LINE · +10 HP':
+    c[34]?'MAG-TIRES · '+(c[6]?'ENGAGED':'STEER HARD'):c[5]?'MELTDOWN · '+Math.ceil(c[4])+'%':c[12]?'SIPHON +1200 RPM':'');
+  if(refs.inventory){
+    if(refs.inventory.hidden===!!c)refs.inventory.hidden=!c;
+    if(c)for(let i=0;i<5;i++){
+      const cell=refs.inventory.children[i];
+      const value=i===0?c[29]:i===1?c[31]:i===2?c[4]:i===3?c[45]:c[30];
+      setText(cell.children[2] as HTMLElement,i===4?'×'+(mod===2?'∞':value):i===3?value.toFixed(1)+'s':Math.ceil(value)+'%');
+      setStyle(cell.children[3] as HTMLElement,'transform','scaleX('+Math.min(1,value/(i===4?4:i===3?8:100)).toFixed(2)+')');
+    }
+  }
   setStyle(refs.steeringDot,'transform','translateX('+((data.steering??0)*80).toFixed(1)+'px)');
   // Takedown banner + running counter (updated via refs, no React re-render).
   const takedownName = data.takedownName || '';
@@ -287,18 +333,11 @@ export function applyTelemetryToDom(
 
   // 2. Mid-Left: Timing Tower (rebuilt at most 10 Hz when signature changes)
   if (refs.leaderboardContainer && (!now || now - paintGuard.tower >= 100)) {
-    const gapA = data.gapAboveSec !== undefined && data.gapAboveSec !== null ? data.gapAboveSec.toFixed(3) : '';
-    const gapB = data.gapBelowSec !== undefined && data.gapBelowSec !== null ? data.gapBelowSec.toFixed(3) : '';
-    const gapP = data.playerGapSec !== undefined && data.playerGapSec !== null ? data.playerGapSec.toFixed(3) : '';
-    const sig = `${data.position}|${gapA}|${gapB}|${gapP}|${data.leaderboard
-      .slice(0, 17)
-      .map((e) => `${e.position}:${e.name}:${e.country}:${e.gapText ?? ''}:${e.wrecked ? 'W' : ''}`)
-      .join(',')}`;
-    if (sig !== cache.lastTowerSignature && (!now || now - paintGuard.tower >= 100)) {
-      cache.lastTowerSignature = sig;
-      paintGuard.tower = now;
-      renderTimingTowerDom(refs.leaderboardContainer, data);
-    }
+    paintGuard.tower = now;
+    let sig = data.position+'|'+(data.gapAboveSec!=null)+'|'+(data.gapBelowSec!=null);
+    for(const e of data.leaderboard)sig+='|'+e.position+e.name+e.country+(e.wrecked?'W':'');
+    renderTimingTowerDom(refs.leaderboardContainer,data,sig!==cache.lastTowerSignature);
+    cache.lastTowerSignature=sig;
   }
 
   // 3. Top-Center: Lap Timer
@@ -357,7 +396,7 @@ export function applyTelemetryToDom(
 
   setAttr(refs.windArrow, 'transform', `rotate(${data.windAngleDeg.toFixed(1)} 10 10)`);
   setText(refs.windSpeedValue, data.windSpeedMs.toFixed(1));
-  setText(refs.historyLapBadge, String(Math.max(1, Math.round(data.historyLap ?? data.lap))));
+  setText(refs.historyLapBadge, (stage?"S":"")+String(Math.max(1, Math.round(data.historyLap ?? data.lap))));
   setText(refs.historyLapTime, formatLapTime(data.lastLapMs));
 
   // 6. Bottom-Center-Left: Tires, Fuel Arc, Odometer, Assists

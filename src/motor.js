@@ -451,6 +451,20 @@ export class Motor extends T.Group{
     this.updateRolling=attachRolling(this)
     this.material=new T.ShaderMaterial({vertexShader,fragmentShader:lib+fragmentShader,uniforms,
       side:T.DoubleSide,defines:data.lite?{LITE:1}:{}})
+    // Cache the actual top skin over the centre mount (ignore aerials and wings).
+    if(data.body.userData.roofHeight===undefined){
+      const p=data.body.getAttribute('position')
+      let y=0
+      for(let i=0;i<p.count;i++){
+        if(Math.abs(p.getX(i))<.45&&Math.abs(p.getZ(i))<.4)y=Math.max(y,p.getY(i))
+      }
+      if(y<.92){
+        if(!data.body.boundingBox)data.body.computeBoundingBox()
+        y=data.body.boundingBox.max.y
+      }
+      data.body.userData.roofHeight=y
+    }
+    this.roofHeight=data.body.userData.roofHeight
     this.shell=new T.Mesh(data.body,this.material)
     this.shell.name=data.label??lineup[data.id].name
     this.add(this.shell)

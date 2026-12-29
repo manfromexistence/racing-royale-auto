@@ -1,0 +1,165 @@
+:root{
+  --race-font:"Geist Variable",system-ui,sans-serif;
+  --race-line:1px solid rgb(255 255 255/.13);
+  --race-panel:rgb(9 9 11/.79);
+  --race-muted:#a1a1aa;
+  --race-radius:10px;
+  --race-gap:12px;
+}
+body :is(.rr-menu,.rr-layer,#overlay,#gt7-hud-root){
+  font-family:var(--race-font);font-variant-numeric:tabular-nums;
+  --font-display:var(--race-font);--font-hud:var(--race-font);
+  --font-orbitron:var(--race-font);--font-rajdhani:var(--race-font)
+}
+dialog.rr-menu,.rr-entry,#overlay:not(.photo) .panel{
+  color:#fafafa;border:var(--race-line);border-radius:14px;
+  background:rgb(9 9 11/.83);backdrop-filter:blur(14px);box-shadow:0 18px 66px #0005;
+}
+dialog.rr-menu{padding:0;width:min(412px,92vw);max-height:94dvh;overflow:auto;scrollbar-width:thin}
+dialog.rr-menu::backdrop{background:linear-gradient(90deg,#09090b66,transparent)}
+.rr-menu .rr-entry{padding:26px;gap:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none}
+.rr-entry header{display:flex;align-items:center;gap:9px;font:550 13px var(--race-font);color:#d4d4d8}
+.rr-entry header [data-slot=badge]{margin-left:auto;color:#e4e4e7;background:#ffffff0f;border:var(--race-line);border-radius:5px}
+.rr-entry [data-slot=separator]{height:1px;background:#ffffff1a;margin:10px 0}
+.rr-menu .rr-entry h1,.rr-menu .rr-entry h2,#overlay .panel h1{
+  font:600 clamp(24px,3vw,32px)/1.12 var(--race-font);letter-spacing:-.048em;
+  margin:14px 0 10px;text-shadow:none;text-transform:none;transform:none
+}
+.rr-entry form>label,.rr-menu .rr-entry p,.rr-menu .rr-modes label{
+  font:500 13px var(--race-font);color:#d4d4d8;text-transform:none;letter-spacing:0;padding:6px 0;border:none
+}
+.rr-menu .rr-entry select,.rr-menu .rr-entry button,#overlay .panel .row{
+  background:#ffffff0b;border:var(--race-line);border-radius:7px;font:500 13px var(--race-font);
+  letter-spacing:-.01em;box-shadow:none;color:#fafafa;transition:background .13s
+}
+.rr-menu .rr-entry select{color-scheme:dark;width:68%;height:38px;padding:0 9px}
+.rr-menu .rr-entry option{background:#18181b}
+.rr-menu .rr-entry button{padding:0 14px;height:41px;display:flex;align-items:center;justify-content:center;gap:8px}
+.rr-menu .rr-entry button:first-of-type,#overlay .panel .row:is(:hover,:focus-visible,.selected){
+  background:#fafafa;color:#09090b
+}
+.rr-menu .rr-entry button:hover{filter:brightness(.9)}
+.rr-menu .rr-modes input{accent-color:#f4f4f5}
+.rr-menu .rr-entry small{display:block;margin-top:14px;color:#a1a1aa;text-transform:none;font:450 12px var(--race-font);letter-spacing:0}
+.rr-menu .rr-entry p{padding:12px 0;border-bottom:var(--race-line)}
+#overlay:not(.photo) .panel{height:auto;max-height:91vh;top:4vh;left:4vw;padding:20px;width:min(440px,92vw);overflow:auto}
+#overlay:not(.photo).wide .panel{width:min(760px,92vw)}
+#overlay .panel .brand{margin:0 0 8px;font:600 16px var(--race-font);transform:none}
+#overlay .panel .stack,#overlay .panel nav{gap:6px;margin-top:12px}
+#overlay .panel .row{min-height:36px;padding:8px 12px}
+#overlay .panel .row::before{display:none}
+#overlay .panel .row .end{color:inherit;opacity:.74}
+#gt7-hud-root .hud-tabular,#gt7-hud-root [class*="font-"],.rr-layer :is(.rr-label,.rr-card-model,.rr-card-sub,.rr-count,.rr-card-kicker){
+  font-family:var(--race-font)!important;text-shadow:none;letter-spacing:-.01em;font-style:normal
+}
+#gt7-hud-root [aria-label="Race position and lap"],#gt7-hud-root .hud-timer-pill,
+.rr-layer .rr-card,.rr-layer .rr-label,#gt7-hud-root .rr-grid>[data-slot=card],
+#gt7-hud-root .rr-grid>[aria-label="Tachometer, speed and gear"]{
+  background:var(--race-panel);border:var(--race-line);border-radius:var(--race-radius);box-shadow:none
+}
+.rr-layer .rr-label{transform-origin:50% 100%;max-width:170px;overflow:hidden;text-overflow:ellipsis;border-radius:6px;font:550 12px/17px var(--race-font);padding:3px 8px}
+.rr-layer .rr-label.rr-hijack{background:#fafafa!important;color:#09090b!important}
+.rr-layer .rr-card{bottom:182px;right:16px;min-width:236px;max-width:300px}
+.rr-layer .rr-card-accent{display:none}
+.rr-layer .rr-card-badge,.rr-layer .rr-card-kicker{background:transparent;color:#d4d4d8}
+#gt7-hud-root .rr-grid{
+  position:absolute;inset:auto 16px 14px;display:grid;gap:var(--race-gap);
+  grid-template-columns:minmax(0,1fr) 340px minmax(0,1fr);align-items:end;pointer-events:none
+}
+#gt7-hud-root .rr-grid>[data-slot=card]{padding:10px 12px;display:flex;gap:6px;width:min(100%,322px);height:146px;overflow:hidden;color:#fafafa}
+#gt7-hud-root .rr-grid .rr-left{align-items:flex-start;justify-content:center;position:relative}
+#gt7-hud-root .rr-grid .rr-right{justify-self:end;align-items:center}
+#gt7-hud-root .rr-grid .rr-left [aria-label="Total session time"]{
+  display:flex;position:static;align-items:center;gap:10px;margin:0;line-height:1
+}
+.rr-left [aria-label="Total session time"]::before{content:"TOTAL";font:550 10px var(--race-font);letter-spacing:.09em;color:#a1a1aa}
+#gt7-hud-root .rr-left [aria-label="Total session time"] span{font-size:17px;letter-spacing:.02em}
+#gt7-hud-root .rr-grid .rr-rig{
+  transform:none;position:static;background:none;border:0;box-shadow:none;padding:0;gap:10px;
+  width:100%;justify-content:space-between;flex-wrap:nowrap
+}
+.rr-grid .rr-rig svg{width:28%;height:auto;max-height:76px}
+.rr-grid .rr-rig i{width:9px;height:44px;background:#fafafa;border:none;border-radius:2px;transform-origin:bottom;transition:none}
+.rr-grid .rr-rig i:first-of-type{background:#ef4444}
+.rr-grid .rr-rig button{width:23%;height:33px;padding:0;font:600 11px var(--race-font);border:var(--race-line);background:#27272a;border-radius:7px;color:#e4e4e7}
+.rr-grid .rr-rig button span{display:none}
+.rr-grid .rr-rig button.pulled{color:#09090b;background:#fafafa}
+#gt7-hud-root .rr-grid [aria-label="Tire wear, fuel, odometer and driving assists"]{
+  display:flex;align-items:center;margin:0;zoom:.72
+}
+#gt7-hud-root .rr-grid .rr-rig:not([hidden])+section{display:none}
+#gt7-hud-root .rr-grid>[aria-label="Throttle, brake and turbo boost"]{display:none}
+#gt7-hud-root .rr-grid>[aria-label="Tachometer, speed and gear"]{
+  transform:none;width:100%;height:146px;padding:5px 10px;align-self:end;
+}
+.rr-grid [aria-label="Tachometer, speed and gear"]>div:first-child{background:none}
+#gt7-hud-root .rr-grid .rr-inventory{
+  position:static;transform:none;background:none;border:none;border-radius:0;
+  border-bottom:var(--race-line);box-shadow:none;width:100%;padding:0 0 6px;gap:4px;flex-shrink:0
+}
+.rr-grid .rr-inventory [data-slot=badge]{
+  display:flex;flex-direction:column;flex:1;gap:2px;min-width:0;
+  padding:0;background:none;border:none;border-radius:0;color:#fafafa;font-size:11px
+}
+.rr-grid .rr-inventory svg{display:none}
+.rr-grid .rr-inventory b{font-size:9px;letter-spacing:.03em}
+.rr-grid .rr-inventory [data-slot=progress]{height:2px;background:#ffffff26;border-radius:1px}
+.rr-grid .rr-inventory [data-slot=progress-indicator]{background:var(--accent);transform-origin:left;transition:none}
+.rr-grid .rr-inventory span:nth-child(3){--accent:#ef4444}
+.rr-grid .rr-inventory span:nth-child(4){--accent:#e4e4e7}
+.rr-grid .rr-inventory span:nth-child(5){--accent:#fbbf24}
+#gt7-hud-root .rr-grid [aria-label="Multi-function display"]{
+  position:static;display:flex;flex-direction:row;justify-content:space-evenly;width:100%;min-height:0;flex:1
+}
+.rr-grid [aria-label="Multi-function display"]>div:first-child{zoom:.71}
+.rr-grid [aria-label="Multi-function display"]>div:last-child{margin:0}
+.rr-grid [role=tablist]{opacity:.55}
+#gt7-hud-root .rr-combat div:not(:empty){background:#09090bd9;border:var(--race-line);color:#fafafa}
+#gt7-hud-root .rr-grid .rr-vamp{animation:none;border-color:#38bdf8}
+#gt7-hud-root [aria-label="Live race standings"]{max-height:calc(100dvh - 288px);overflow:hidden}
+@media(pointer:fine) and (max-height:690px){
+  #gt7-hud-root [aria-label="Live race standings"]{zoom:.85;top:112px;max-height:calc(117dvh - 307px)}
+}
+@media(pointer:fine) and (max-height:570px){
+  #gt7-hud-root [aria-label="Live race standings"]{zoom:.75;top:121px;max-height:calc(133dvh - 309px)}
+}
+#overlay:not(.photo) .panel h1{transform:none;font-style:normal}
+#overlay:not(.photo) .panel .row.selected{border-color:#ffffff55;color:#09090b}
+#overlay:not(.photo) .panel .row.selected>svg{color:#18181b}
+#overlay:not(.photo) .panel .row::after{display:none}
+#overlay:not(.photo) .hints{background:#09090bc9;padding:5px 12px;border-radius:8px}
+#overlay .breadcrumb .dim{color:#e4e4e7}
+#overlay.settings .settingTabs button[aria-pressed=true]{color:white}
+#overlay.settings .settingTabs button[aria-pressed=true]:after{background:#fafafa;height:2px}
+#overlay.settings .panel .row .end.options{color:inherit}
+#gt7-hud-root [aria-label="Race position and lap"] [class*="hud-tabular"]{letter-spacing:0}
+
+@media(max-width:1040px){
+  #gt7-hud-root .rr-grid{grid-template-columns:minmax(0,1fr) 300px minmax(0,1fr);inset:auto 10px 10px}
+  #gt7-hud-root .rr-grid>[data-slot=card]{padding:9px}
+  #gt7-hud-root .rr-grid .rr-rig{gap:6px}
+  .rr-grid .rr-rig button{font-size:10px}
+}
+@media(max-height:590px){
+  .rr-menu .rr-entry{padding:14px 19px}
+  .rr-menu .rr-entry h1{font-size:24px;margin:8px 0}
+  .rr-menu .rr-entry select{height:31px}
+  .rr-entry [data-slot=separator]{margin:4px 0}
+  .rr-menu .rr-entry label{padding:4px 0}
+  .rr-menu .rr-entry small,.rr-menu .rr-entry button{margin-top:7px}
+  #gt7-hud-root .rr-grid{zoom:.83}
+  .rr-layer .rr-card{bottom:142px;transform:scale(.74);transform-origin:right bottom}
+}
+@media(pointer:coarse){
+  #gt7-hud-root .rr-grid{zoom:.7;bottom:0;align-items:start}
+  #gt7-hud-root .rr-grid>[data-slot=card]{height:115px}
+  #gt7-hud-root .rr-grid .rr-left,#gt7-hud-root .rr-grid .rr-right{margin-bottom:155px}
+  #gt7-hud-root .rr-grid>[aria-label="Tachometer, speed and gear"]{align-self:end}
+  #gt7-hud-root [aria-label="Live race standings"]{max-height:calc(100dvh - 278px)}
+  .rr-layer .rr-card{display:none}
+}
+@media(max-width:740px){
+  #gt7-hud-root .rr-grid{zoom:.66;grid-template-columns:1fr 1fr;gap:8px}
+  #gt7-hud-root .rr-grid>[aria-label="Tachometer, speed and gear"]{grid-row:1;grid-column:1/3;justify-self:center;width:310px}
+  #gt7-hud-root .rr-grid>[data-slot=card]{max-width:285px}
+}

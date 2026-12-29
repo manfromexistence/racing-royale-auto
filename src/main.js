@@ -1,3 +1,4 @@
+import {Tactile} from './tactile.js'
 import {profiles,pixelBudget} from './fidelity.js'
 import {showPlates} from './plates.js'
 import {warmDevice,loaderProgress} from './warmup.js'
@@ -31,7 +32,7 @@ const loader=document.getElementById('load')
 const saveKey='racing-royale-auto-1'
 function settings(){
   const p={
-    sky:0,weather:0,layout:0,difficulty:0,camera:0,car:0,assist:0,gearbox:0,quality:0,dynamic:true,frameLimit:0,traffic:true,hands:true,imperial:true,vibration:false,cinematic:!matchMedia('(prefers-reduced-motion: reduce)').matches,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,
+    sky:0,weather:0,layout:0,difficulty:0,camera:0,car:0,assist:0,gearbox:0,quality:0,dynamic:true,frameLimit:2,traffic:true,hands:true,imperial:true,vibration:false,cinematic:!matchMedia('(prefers-reduced-motion: reduce)').matches,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,
     steering:0,reach:1,controlSize:1,contrast:1,leftPedals:false,
     muted:false,track:0,rival:0,sfx:.05,music:0,fps:false,best:0,paints:lineup.map(c=>c.tint),designs:lineup.map(()=>designFor())
   }
@@ -62,6 +63,9 @@ function fatal(e){
 export class Strada {
   constructor(){
     this.prefs=settings()
+    // Session only. A saved garage or driving preference never enables combat.
+    const combat=params.get('combat')==='1'
+    this.features=Object.freeze({combat,takedowns:combat||params.get('takedowns')==='1'})
     this.pacer=new FramePacer()
     this.hud=new HUD(name=>this.action(name))
     this.state=new Drive((type,data)=>this.event(type,data))
@@ -74,6 +78,7 @@ export class Strada {
       if(!this.menu.page)this.hud.toast('Now playing   /   '+tracks[id],3)
     }
     this.input=new Input(this)
+    this.input.tactile=new Tactile(this,canvas)
     this.menu=new Menu(this)
     this.duo=new Duo(this,staging)
     this.hideHud=false
@@ -93,7 +98,7 @@ export class Strada {
   async prepare(){
     const report=loaderProgress(loader,document.getElementById('loadMessage'),!!window.__stradaFiles)
     report(0,'Opening the route')
-    const game=this.game=new Renderer(canvas,v=>report(.54*v,v<.49?'Loading the landscape':'Preparing the road'),{dprOverride:params.get('dpr')})
+    const game=this.game=new Renderer(canvas,v=>report(.54*v,v<.49?'Loading the landscape':'Preparing the road'),{dprOverride:params.get('dpr'),combat:this.features.combat&&!!this.engine?.wasm?.combat_step,takedowns:this.features.takedowns&&!!this.engine?.wasm?.pack_apply_hit})
     await Promise.all([game.prepare(this.prefs.quality,()=>{game.force=true;this.invalidate()}),this.trial.prepare(this.prefs.best,staging)])
     this.hud.chart.attach(game)
     this.workTimer=new WorkTimer(game.r.getContext())
@@ -108,6 +113,7 @@ export class Strada {
     await Promise.all([sample,warmDevice(game,(v,stage)=>report(.55+.4*v,stage),this.prefs.camera===4)])
     report(.97,'Ready at Lago di Sera')
     game.draw(this.state,0,null,true)
+    if(game.integrated)game.primeImpacts()
     this.samples=1;this.dirty=false
     // The React GT7 HUD replaces the classic DOM instruments. When it is
     // mounted, skip the hidden legacy HUD's per-frame DOM and map-canvas work.
@@ -190,6 +196,8 @@ export class Strada {
   resetStats(){this.stats={start:0,count:0,steady:0,seconds:0,fast:0,lag:0}}
   restart(distance=0,mode=this.state.mode){
     this.state.difficulty=this.prefs.difficulty
+    this.input.tactile.gear=this.input.tactile.shot=0
+    this.audio.results(false)
     this.state.reset(distance,mode)
     this.journey.begin(this.state)
     this.trial.start(this.state)
@@ -198,6 +206,7 @@ export class Strada {
     this.game.crashes.reset()
     this.game.takedowns?.reset()
     this.hitStop=0
+    this.state.nextRail=this.state.railUntil=this.state.nextRam=0
     this.state.trauma=0;this.state.fovKick=0
     this.state.takedowns=0;this.state.takedownName='';this.state.takedownUntil=0
     this.hud.peer('')
@@ -209,6 +218,8 @@ export class Strada {
     this.hud.nextMap=0
     this.audio.bird=3
     this.menu.close()
+    // Allocate driving buffers before the grid, not on the first throttle.
+    if(this.game.integrated&&this.state.competing)this.still=false
     this.applyPrefs()
   }
   async select(id){
@@ -237,6 +248,14 @@ export class Strada {
     if(!this.plan||q!==this.plan.profile||rate!==this.plan.rate){
       g.images?.select(q)
       this.plan=resolutionPlan(profiles[q],g.canvas.clientWidth,g.canvas.clientHeight,g.pixelRatio||devicePixelRatio,rate)
+      if(g.integrated&&q===0&&g.dprOverride==null){
+        // Keep headroom for transparencies and the temporal resolve. Retain
+        // adaptive downscaling and the presentation surface at its own size.
+        const area=Math.min(profiles[q].pixels,g.canvas.clientWidth*g.canvas.clientHeight*g.pixelRatio**2)
+        const cap=Math.min(1,Math.sqrt(720000/Math.max(1,area)))
+        this.plan.initial=this.plan.maxScale=cap
+        this.plan.floor=Math.min(cap,this.plan.floor)
+      }
       Object.assign(this.plan,{profile:q,rate})
       this.autoScale=this.plan.initial
       this.cooldown=0
@@ -366,9 +385,25 @@ export class Strada {
       g.cockpit.impact?.(data)
       if(data.penalty>0)hud.toast('Impact   +'+data.penalty+' s',1.45)
     }
+    if(type==='railSparks')g.combatFX.ram(s,g,data)
+    if(type==='ram'){
+      g.combatFX.ram(s,g,data)
+      this.audio.takedown()
+    }
+    if(type==='hijack'){
+      g.changeCar(s.carId,s.combatTint)
+      g.takedowns.addEmitter(data)
+      this.hitStop=.04
+      this.audio.latch()
+    }
+    if(type==='detonation'){
+      g.takedowns.burst(s.d,s.l,s.yaw,s.combatTint,s.vel,null)
+      this.audio.takedown()
+      s.trauma=1
+    }
     if(type==='takedown'){
       s.takedowns=(s.takedowns||0)+1
-      s.takedownName=data?.name||'Rival'
+      s.takedownName=data?.bot?.cause===3?'PARASITE BOMB TAKEDOWN':data?.name||'Rival'
       s.takedownUntil=(s.time||0)+3.2
       s.trauma=Math.min(1,(s.trauma||0)+.78)
       s.fovKick=Math.min(1.25,(s.fovKick||0)+1)
@@ -432,6 +467,12 @@ export class Strada {
     if(document.hidden||this.lost||this.saving)return
     this.perfPhysicsMs=0;this.perfRenderMs=0
     const s=this.state,g=this.game
+    const driving=this.input.tactile.active()&&s.started
+    if(this.driving!==driving){
+      this.driving=driving
+      canvas.style.cursor=driving?'none':''
+      if(!driving&&document.pointerLockElement===canvas)document.exitPointerLock()
+    }
     syncGt7Hud(this)
     const rawSeconds=this.last?(now-this.last)*.001:0
     this.last=now
@@ -480,6 +521,7 @@ export class Strada {
       if(!this.pacer.present(now,frameRates[this.prefs.frameLimit],this.dirty||s.finished))return
       if(active)this.measure(now,(now-this.lastDraw)*.001)
       else{this.fps=0;this.resetStats()}
+      this.input.tactile.sample(s)
       this.audio.update(s)
       if(!this.hud.root.hidden){
         if(s.pair&&now>=this.hud.nextMap)this.hud.peer(this.duo.status())

@@ -45,9 +45,32 @@
 }
 
 .rr-menu select {
-  background: linear-gradient(180deg, rgba(45, 58, 78, 0.95), rgba(28, 37, 52, 0.95));
+  appearance: none;
+  color-scheme: dark;
+  box-sizing: border-box;
+  width: 74%;
+  min-width: 0;
+  padding: 10px 40px 10px 12px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%23e5edf6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 13px center / 16px 16px no-repeat,
+    linear-gradient(180deg, rgba(45, 58, 78, 0.95), rgba(28, 37, 52, 0.95));
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 2px;
+}
+
+.rr-menu select:disabled { opacity: .55; cursor: default }
+.rr-menu :focus-visible { outline: 2px solid white; outline-offset: 3px }
+.rr-menu .rr-modes input { margin: 0; width: 16px; height: 16px; accent-color: #da3436 }
+.rr-menu .rr-modes label { min-height: 36px; box-sizing: border-box }
+@media (max-width: 440px) {
+  .rr-menu form > label { flex-direction: column; align-items: stretch; gap: 6px }
+  .rr-menu select { width: 100%; max-width: none }
+  .rr-menu .rr-modes label { font-size: 10px; letter-spacing: .04em }
+}
+@media (forced-colors: active) {
+  .rr-menu select { appearance: auto; background: Canvas; padding-right: 12px }
 }
 
 .rr-menu button {
@@ -71,7 +94,7 @@
 /* Two-line GT7-style car showcase / overtake card above the MFD. */
 .rr-card {
   right: 22px;
-  bottom: 188px;
+  bottom: 213px;
   display: flex;
   align-items: stretch;
   min-width: 248px;
@@ -316,4 +339,91 @@
 /* Cover the frame before the JS telemetry bridge observes a menu change. */
 body:has(.rr-menu[open],#overlay:not([hidden])) :is(.rr-layer,#gt7-hud-root,#perf-meter,#touch) {
   visibility:hidden !important;
+}
+
+.rr-combat{position:absolute;top:calc(3% + 42px);left:50%;transform:translateX(-50%);text-align:center;z-index:30;color:white;font:700 clamp(10px,1vw,15px)/1.6 Arial,sans-serif;letter-spacing:.07em;white-space:pre;pointer-events:none}
+.rr-combat div:not(:empty),.rr-combat small:not(:empty){background:#071222bd;padding:4px 12px;border-radius:4px}
+.rr-combat div:not(:empty){border-left:3px solid #ff3544;margin-bottom:4px}
+.rr-heat{filter:drop-shadow(0 0 3px #ff4000)}
+.rr-hijack{background:#00eddb!important;color:#071222!important}
+.rr-vamp{animation:rr-siphon .48s infinite alternate}
+@keyframes rr-siphon{from{filter:drop-shadow(0 0 2px cyan)}to{filter:drop-shadow(0 0 10px #00ceff)}}
+.rr-menu .rr-modes{display:grid;grid-template-columns:1fr 1fr;column-gap:12px}
+.rr-menu .rr-modes label{justify-content:flex-start;gap:8px;cursor:pointer;padding:6px 0;letter-spacing:.09em}
+.rr-modes input{accent-color:#ff493a;width:15px;height:15px}
+#gt7-hud-root [aria-label="Race position and lap"]{padding:6px 11px;background:linear-gradient(105deg,#061221a8,#11192768);border-radius:8px}
+.rr-inventory,.rr-rig{position:absolute;z-index:32;display:flex;align-items:center;gap:8px;border:1px solid #cfe4ff30;border-radius:7px;background:linear-gradient(118deg,#081322ed,#101724c4);box-shadow:0 3px 14px #0004;padding:7px 10px;color:white;font:700 11px/1.15 system-ui;font-variant-numeric:tabular-nums}
+.rr-inventory[hidden],.rr-rig[hidden]{display:none}
+.rr-inventory{bottom:155px;right:2%;transform-origin:bottom right}
+.rr-inventory span{position:relative;display:grid;grid-template-columns:19px auto;gap:0 4px;align-items:center;padding-bottom:6px;width:59px;--accent:#67edb3}
+.rr-inventory span:nth-child(2){--accent:#48caff}
+.rr-inventory span:nth-child(3){--accent:#ff732c}
+.rr-inventory span:nth-child(4){--accent:#9dafff}
+.rr-inventory span:nth-child(5){--accent:#ffc157}
+.rr-inventory svg{width:18px;grid-row:span 2;fill:none;stroke:var(--accent);stroke-width:2}
+.rr-inventory b{font-size:8px;color:#cad7e8;letter-spacing:.06em}
+.rr-inventory i{position:absolute;bottom:0;width:100%;height:2px;background:var(--accent);transform-origin:left}
+.rr-rig{left:1%;bottom:12px;perspective:180px;transform-origin:bottom left}
+.rr-rig svg{width:70px;height:70px;opacity:.92}
+.rr-rig i{width:18px;height:39px;background:repeating-linear-gradient(#9ea6b4 0 3px,#394654 3px 5px);transform-origin:bottom;border:2px solid #bdcad7;border-bottom-color:#ff4438;border-radius:4px;transition:transform 65ms ease-out}
+.rr-rig i+i{height:48px;border-bottom-color:white}
+.rr-rig.hot i{background:#ff662a;box-shadow:0 0 10px #ff5200}
+.rr-rig button{touch-action:none;pointer-events:auto;user-select:none;cursor:pointer;font:800 9px system-ui;background:#020710aa;border:1px solid #fff2;color:#eaf5ff;border-radius:4px;width:43px;height:60px;position:relative;padding:40px 0 0}
+.rr-rig button span{position:absolute;top:7px;left:10px;width:21px;height:17px;border-radius:5px;background:linear-gradient(#c7ced8,#566577);transition:transform .1s;box-shadow:0 3px 1px #0008}
+.rr-rig button.pulled span{transform:translateY(16px)}
+.rr-rig button:last-child span{background:linear-gradient(#ff523b,#981727);height:27px;transform-origin:top}
+.rr-rig button:last-child.pulled span{transform:rotateX(68deg);box-shadow:0 5px 9px #ff521d}
+@media(max-width:1100px){.rr-inventory{transform:scale(.79)}.rr-rig{bottom:8px;transform:scale(.75)}}
+@media(pointer:coarse){.rr-inventory{bottom:30%;transform:scale(.74)}.rr-rig{bottom:30%;transform:scale(.82)}}
+@media(max-width:600px){.rr-inventory{bottom:36%}.rr-rig{bottom:43%}}
+
+#gt7-hud-root:has(.rr-rig:not([hidden])) [aria-label="Total session time"]{display:none}
+@media(min-width:900px) and (max-width:1330px) and (pointer:fine){
+  .rr-rig{transform:scale(.73)}
+}
+@media(max-height:570px){
+  .rr-card{transform:scale(.75);transform-origin:bottom right;bottom:201px}
+  .rr-menu h1{margin-bottom:12px}
+  .rr-menu label{padding:5px 0}
+}
+/* TouchDeck lives under the classic HUD. Restore its controls only. */
+@media(pointer:coarse){
+  #hud:not([hidden]){display:block!important}
+  #hud::before,#hud>:not(#touch){display:none!important}
+  #hud #touch [data-hold]{touch-action:none}
+  #gt7-hud-root [aria-label="Total session time"],
+  #gt7-hud-root [aria-label="Multi-function display"],
+  #gt7-hud-root [aria-label="Tire wear, fuel, odometer and driving assists"]{display:none}
+  #gt7-hud-root [aria-label="Tachometer, speed and gear"]{transform:scale(.68);transform-origin:bottom center}
+  #gt7-hud-root [aria-label="Race position and lap"]{transform:scale(.72);transform-origin:top left}
+  #gt7-hud-root [aria-label="Circuit map, wind and lap history"]{transform:scale(.63);transform-origin:top right}
+  #gt7-hud-root [aria-label="Live race standings"]{top:80px;transform:scale(.62);transform-origin:top left}
+  #gt7-hud-root:has(.rr-rig:not([hidden])) [aria-label="Live race standings"]{max-height:calc(90vh - 150px);overflow:hidden}
+  .rr-card{bottom:45%;transform:scale(.68);transform-origin:bottom right}
+  .rr-inventory{bottom:max(124px,30%);transform:scale(.68)}
+  .rr-rig{bottom:max(100px,26%);transform:scale(.8)}
+}
+@media(pointer:coarse) and (max-width:620px){
+  #gt7-hud-root [aria-label="Tachometer, speed and gear"]{transform:translateY(-90px) scale(.69)}
+  #gt7-hud-root [aria-label="Race clock"]{top:11%}
+  .rr-combat{top:17%}
+  .rr-rig{bottom:235px}
+  .rr-inventory{bottom:312px}
+}
+@media(pointer:coarse) and (max-width:1050px){
+  #gt7-hud-root [aria-label="Throttle, brake and turbo boost"]{display:none}
+  #gt7-hud-root [aria-label="Race clock"]{scale:.88;transform-origin:top center}
+  #gt7-hud-root [aria-label="Live race standings"]{max-height:calc(105vh - 155px);overflow:hidden}
+}
+
+.rr-label { transform-origin: center bottom }
+@media (pointer: fine) and (max-width: 1250px) {
+  #gt7-hud-root [aria-label="Live race standings"] {
+    transform: scale(.72);
+    transform-origin: top left;
+  }
+}
+@media (pointer: fine) and (min-width: 1101px) and (max-width: 1450px) {
+  .rr-inventory { bottom: 188px }
+  .rr-card { bottom: 244px }
 }

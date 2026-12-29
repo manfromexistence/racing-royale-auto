@@ -1,3 +1,4 @@
+import {PanelDamage} from './damage.js'
 import * as T from 'three'
 import {boscoData} from './bosco.js'
 import {handheld,SurfaceImages} from './surface-images.js'
@@ -50,7 +51,6 @@ import {loadWings} from './wings.js'
 import {setCoat} from './patina.js'
 import {Glance} from './glance.js'
 import {loadStella} from './stella.js'
-import {TakedownFX} from './takedown-fx.js'
 import {loadFunivia} from './funivia.js'
 import {loadBridges} from './bridges.js'
 import {loadBasin} from './basin.js'
@@ -80,6 +80,8 @@ function release(g){
 export class Renderer {
   constructor(canvas,report,options={}){
     this.canvas=canvas
+    this.enableCombat=!!options.combat
+    this.enableTakedowns=!!options.takedowns||this.enableCombat
     this.report=report
     this.r=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false,stencil:false})
     this.r.info.autoReset=false
@@ -227,7 +229,15 @@ export class Renderer {
     this.cubeCam.layers.enable(1)
     this.cubeCam.layers.enable(3)
     this.buildEnvironment()
-    this.takedowns=new TakedownFX(this.scene)
+    if(this.enableCombat){
+      const {CombatFX}=await import('./combat-fx.js')
+      this.combatFX=new CombatFX(this.scene)
+      await this.combatFX.loadLauncher()
+    }
+    if(this.enableTakedowns){
+      const {TakedownFX}=await import('./takedown-fx.js')
+      this.takedowns=new TakedownFX(this.scene)
+    }
     this.data[0]=data
     await this.changeCar(0)
     this.setupPost()
@@ -354,12 +364,55 @@ export class Renderer {
     this.trails.reset()
     this.force=true
   }
+  // ANGLE can defer backend pipeline creation until the first real draw.
+  // Exercise the actual instance layouts against the driving target before
+  // the loader clears. No simulation ticks, particles or camera cuts.
+  primeImpacts(){
+    const {r,camera,mainTarget}=this
+    const target=r.getRenderTarget(),mask=camera.layers.mask
+    const saved=[]
+    // A linked impact shader still lacks the damaged vertex layout until
+    // the first collision. Use the same lightweight shell as race traffic.
+    const panel=new PanelDamage(this.reflector,this.crashes.wear,this.crashes.heat)
+    const body=new T.Mesh(panel.geometry,panel.material)
+    this.scene.add(body)
+    try{
+      camera.layers.set(13)
+      for(const root of [this.combatFX?.root,this.takedowns?.group,this.crashes.root,body]){
+        if(!root)continue
+        root.traverse(o=>{
+          const geo=o.geometry
+          saved.push([o,o.visible,o.layers.mask,o.frustumCulled,o.count,geo?.instanceCount])
+          o.visible=true
+          if(!o.isMesh)return
+          o.layers.set(13)
+          o.frustumCulled=false
+          if(o.isInstancedMesh)o.count=1
+          if(geo.isInstancedBufferGeometry)geo.instanceCount=1
+        })
+      }
+      r.setRenderTarget(mainTarget)
+      r.render(this.scene,camera)
+    }finally{
+      for(const [o,visible,layers,cull,count,instances] of saved){
+        o.visible=visible
+        o.layers.mask=layers
+        o.frustumCulled=cull
+        if(o.isInstancedMesh)o.count=count
+        if(o.geometry?.isInstancedBufferGeometry)o.geometry.instanceCount=instances
+      }
+      body.removeFromParent()
+      panel.dispose()
+      camera.layers.mask=mask
+      r.setRenderTarget(target)
+    }
+  }
   setFidelity(view,scale,mirrorScale,adaptive=false){
     if(this.integrated){
       if(this.sourceView!==view){
         this.sourceView=view
-        this.compactView={...view,compact:true,ahead:188,back:112,road:3,rear:2,sight:168,
-          forest:158,crown:22,limbs:4,stone:34,verge:.34,density:.38,shadow:1024}
+        this.compactView={...view,compact:true,ahead:164,back:100,road:3,rear:2,sight:149,
+          forest:134,crown:18,limbs:3,stone:29,verge:.30,density:.32,shadow:512}
       }
       view=this.compactView
     }
@@ -378,7 +431,7 @@ export class Renderer {
     if(this.integrated){
       // Shared-memory iGPU: cap probe cube and sun shadow atlas resolution.
       size=Math.min(size,128)
-      atlas=Math.min(atlas,1024)
+      atlas=Math.min(atlas,512)
     }
     this.sunCache.resolution=atlas
     if(this.cubeTarget.width!==size){
@@ -495,6 +548,11 @@ export class Renderer {
     this.car.pose(s.rearWheel??s.wheel??0,s.steer||0,s.pitch||0,s.roll||0,s.heave||0,brake,light,s.reverseLight,s.frontWheel,s.ride,shutter?s:null)
     setCoat(this.car.params,s)
     this.car.updateAero?.(s)
+    const c=s.race?.combat
+    if(c){
+      this.car.position.y+=c[7]-.12*Math.sin(c[9]*Math.PI/.3)
+      this.car.rotateZ(c[6])
+    }
     this.car.updateMatrixWorld()
     const buddy=this.reflector
     buddy.position.copy(this.car.position)
@@ -533,7 +591,8 @@ export class Renderer {
     const list=s.nearby??[]
     const back=this.look.enabled||this.incident?278:this.camIndex===4?146:26
     const visible=t=>t.active&&Math.abs(t.d-s.d)<278&&(t.d>s.d-back||orbit)
-    for(const [t,car] of cars)if(!visible(t)||!list.includes(t)){
+    for(const [t,car] of cars)if(!visible(t)||!list.includes(t)||t.swapVisual){
+      t.swapVisual=false
       if(car.data.lite)this.standby[car.data.variant??t.id].push(car)
       car.removeFromParent()
       cars.delete(t)
@@ -575,7 +634,7 @@ export class Renderer {
       car.poseTraffic(t,this.u.lampsOn.value,shutter)
       // Wheels are only a couple of pixels wide beyond ~85 m; skip their
       // instanced draw (and triangles) for distant traffic.
-      if(car.wheelInst)car.wheelInst.visible=Math.abs(t.d-s.d)<85
+      if(car.wheelInst)car.wheelInst.visible=Math.abs(t.d-s.d)<(this.integrated?52:85)
       car.updateMatrixWorld()
       if(count<lights.length){
         this.localCars[count]=car
@@ -628,6 +687,27 @@ export class Renderer {
       cam.position.x+=Math.sin(t*79.3)*.13*trauma
       cam.position.y+=Math.sin(t*61.7+1.3)*.09*trauma
       cam.position.z+=Math.sin(t*71.9+.7)*.07*trauma
+    }
+    const combat=s.race?.combat
+    if(combat&&!orbit&&!glance){
+      if(combat[6]){
+        cam.position.y+=(Math.cos(combat[6])-1)*2.12
+        cam.rotateZ(combat[6])
+      }
+      if(combat[3]){
+        const whip=Math.sin(Math.PI*combat[3]/.35)
+        cam.translateX(whip*1.9)
+        cam.rotateY(whip*.23)
+        cam.fov+=whip*12
+      }
+    }
+    if(!orbit&&s.horizon)cam.rotateZ(s.horizon)
+    if(s.shiftKick){
+      if(!orbit){
+        cam.rotateX(-4*Math.tan(cam.fov*Math.PI/360)/Math.max(1,this.height))
+        cam.fov+=.45
+      }
+      s.shiftKick=false
     }
     cam.fov+=(s.fovKick||0)*6.5+trauma*1.2
     cam.updateProjectionMatrix();cam.updateMatrixWorld()
@@ -767,6 +847,7 @@ export class Renderer {
     this.positionCamera(s,orbit)
     this.lens.set(this.camera,this.car,orbit,this.cockpit)
     this.updateTraffic(s,orbit,shutter)
+    this.combatFX?.update(s,this)
     this.rival.update(s,orbit,this.look.rear)
     this.precipitation.update(s,this.camera,this.mainTarget.height)
     this.leaves.update(s,this.camera.position)
@@ -776,7 +857,7 @@ export class Renderer {
     collectLamps(this.u.lampOutput.value,this.car,this.localCars,this.reflector)
     const fxDt=this.fxLast==null?0:Math.max(0,Math.min(.05,time-this.fxLast))
     this.fxLast=time
-    this.takedowns.update(fxDt,this.trafficPool)
+    this.takedowns?.update(fxDt,this.trafficPool)
     this.scene.updateMatrixWorld()
     const around=!!orbit||this.look.enabled||this.incident
     this.crinale.update(d,this.view,around)
@@ -837,10 +918,13 @@ export class Renderer {
       this.cockpit.sunMap.update(this.r,moving?Math.min(2048,sunWidth):sunWidth,!!orbit,reframe,moving)
     }
     this.nature.selectPass(0)
-    this.optics.expose(this.camera,this.car,time,reframe,still||!!orbit||time===0,this.motion,0,this.lens)
+    // Hold the pixel grid steady at rest. Keep race time, traffic, weather
+    // and history running, then ease temporal sampling back in at low speed.
+    const jitterScale=smooth(.25,2,Math.max(Math.abs(s.vel),Math.abs(s.sideVel||0)))
+    this.optics.expose(this.camera,this.car,time,reframe,still||!!orbit||time===0,this.motion,0,this.lens,jitterScale)
     this.prevView=this.camIndex
     this.force=false
-    this.visible(d,around?this.view.back:74,this.view.ahead)
+    this.visible(d,around?this.view.back:this.integrated?32:74,this.view.ahead)
     this.r.setRenderTarget(this.mainTarget)
     // Bracket the chase draw only. Damage, photo mode and collision queries
     // retain the full shell. Reuse the already posed reflection model.

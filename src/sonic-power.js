@@ -350,7 +350,7 @@ export class PowerUnit{
       const turbulence=(this.gust*.868+this.plume*.802+(this.cloud-this.gust)*.492+
         (this.mechanical-this.cloud)*.241)*opening*(.321+1.89*this.blow+.843*Math.abs(flow))
       const closed=(1-this.flap)*(1-.917*demand)
-      const response=this.pEdge*(.434+.279*rev+.279*demand-.184*closed)
+      const response=Math.min(.96,this.pEdge*(.39+.23*rev+.42*demand-.14*closed))
       this.exhaustL+=response*(l-this.exhaustL)
       this.exhaustR+=response*(r-this.exhaustR)
       const collector=rearPosition-.462*front-.378*cab
@@ -383,7 +383,11 @@ export class PowerUnit{
       this.gearBand+=meshHz*(a-this.gearBody-(.226-.118*reverse)*this.gearBand)
       const transmission=(.0119+.066*reverse)*Math.min(1,speed*4.8)*meshGain*(1-.87*cut)*
         (this.gearBand+(.143+.261*reverse)*w[(this.mesh*4096)&4095])
-      const center=body+inlet*intakeGain+turbine*(1+.17*front)+transmission*(1+.42*cab)
+      // Four-stroke firing order, phase coherent through shifts.
+      const firing=phase*count*4096
+      const harmonic=(w[firing&4095]+.47*w[(2*firing)&4095]+.25*w[(3*firing)&4095])*
+        (.007+.031*demand)*(1-.6*cut)
+      const center=harmonic+body+inlet*intakeGain+turbine*(1+.17*front)+transmission*(1+.42*cab)
       const shellLoss=1-moving*(.257-.229*demand-.142*this.releaseLoad+.088*closed)
       const gain=(id===2?.934:.898)*live*hear*(1-.076*cab)*shellLoss
       const gust=.937+.791*this.cloud+.153*this.jet

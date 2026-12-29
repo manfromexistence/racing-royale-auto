@@ -356,7 +356,7 @@ export class Optics{
   }
   // Compute reprojection on the CPU in double precision. This is important
   // for the last few kilometres where the global coordinates are large.
-  expose(cam,car,time,reset,still,motion,sample=0,lens=null){
+  expose(cam,car,time,reset,still,motion,sample=0,lens=null,jitterScale=1){
     const u=this.u,dt=time-this.time
     const continuous=this.valid&&!reset&&dt>0&&dt<.136&&!still
     this.time=time
@@ -380,12 +380,13 @@ export class Optics{
     u.canopySample.value.fromArray(coverage[sample%coverage.length])
     const jitter=u.jitter.value
     jitter.set(0,0,jitter.x,jitter.y)
-    if(!still||sample>0){
+    if((!still&&jitterScale>0)||sample>0){
       const xy=offsets[(still?sample:this.cycle++)%offsets.length]
       const e=cam.projectionMatrix.elements
-      if(this.upscale){jitter.x=xy[0]*u.px.value.x;jitter.y=xy[1]*u.px.value.y}
-      e[8]+=xy[0]*2*u.px.value.x
-      e[9]+=xy[1]*2*u.px.value.y
+      const x=xy[0]*u.px.value.x*jitterScale,y=xy[1]*u.px.value.y*jitterScale
+      if(this.upscale){jitter.x=x;jitter.y=y}
+      e[8]+=2*x
+      e[9]+=2*y
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
     }
     // The asymmetric frustum in the garage and finish view must also

@@ -44,10 +44,10 @@ export class Drive {
     this.mode='drive'
     this.reset()
   }
-  select(i){
+  select(i,jump=false){
     const changed=i!==this.carId
-    if(changed&&this.competing&&this.started&&!this.finished)return
-    if(changed&&!this.racing){
+    if(!jump&&changed&&this.competing&&this.started&&!this.finished)return
+    if(jump||changed&&!this.racing){
       // A replacement body keeps the road position and wheel motion.
       this.bodyWear=this.alignment=this.damage=this.hitTimer=this.scrape=this.grinding=0
       this.engineDamage=0
@@ -161,6 +161,7 @@ export class Drive {
     if(this.hitTimer>0&&!data.critical&&last&&last.until>this.time&&
        data.deltaV<max(1.3,last.deltaV*1.6))return
     for(const [target,hit] of this.hitHistory)if(hit.until<=this.time)this.hitHistory.delete(target)
+    if(this.race?.combat&&!this.wrecked)this.packEngine.wasm.combat_contact(data.other?.packSlot||0,data.deltaV)
     const wasWrecked=this.wrecked
     if(data.critical){
       if(this.autopilot)this.toggleCruise()
@@ -237,12 +238,15 @@ export class Drive {
     for(let i=0;i<count;i++){
       const before=this.d
       stepChassis(this,control,h)
+      this.combatInput=control
       this.updateTraffic(h)
+      if(!this.race?.combat?.[6]){
       for(const other of this.nearby){
         if(abs(other.d-this.d)>5.49)break
-        if(!other.finished&&(!other.remote||this.pair?.solid))vehicleContact(this,other)
+        if(!other.bomb&&!other.finished&&(!other.remote||this.pair?.solid))vehicleContact(this,other)
       }
       barrierContact(this)
+      }
       this.lat=this.vel*sin(this.yaw)+this.sideVel*cos(this.yaw)
       suspension(this,h)
       if(this.competing){

@@ -204,6 +204,26 @@ export class AudioDirector{
     this.inside=undefined
     this.mix=bus(ac,ceiling(ac),0)
     this.fx=bus(ac,this.mix,0)
+    this.singPan=ac.createStereoPanner()
+    this.singPan.connect(this.fx)
+    this.singGain=bus(ac,this.singPan,0)
+    this.sing=ac.createOscillator()
+    this.sing.connect(this.singGain);this.sing.start()
+    this.railPan=ac.createStereoPanner()
+    this.railPan.connect(this.fx)
+    this.railGain=bus(ac,this.railPan,0)
+    const noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate)
+    const data=noise.getChannelData(0)
+    for(let j=0;j<data.length;j++)data[j]=Math.random()*2-1
+    const grind=ac.createBufferSource(),metal=ac.createBiquadFilter()
+    grind.buffer=noise;grind.loop=true
+    metal.type='bandpass';metal.frequency.value=1340;metal.Q.value=2
+    grind.connect(metal).connect(this.railGain);grind.start()
+    this.arcGain=bus(ac,this.fx,0)
+    this.arcTone=ac.createOscillator()
+    this.arcTone.type='triangle'
+    this.arcTone.connect(this.arcGain)
+    this.arcTone.start()
     this.menu=bus(ac,this.mix,0)
     this.duck=bus(ac,this.mix)
     this.score=bus(ac,this.duck,0)
@@ -371,6 +391,38 @@ export class AudioDirector{
   }
   // Crisp metallic crash/crunch burst for rival takedowns. Uses the same
   // sfx bus and volume prefs as the rest of the car audio.
+  thump(){
+    const ac=this.ac
+    if(!ac||this.pause||this.asleep)return
+    const t=ac.currentTime,osc=ac.createOscillator(),g=bus(ac,this.fx,0)
+    osc.frequency.setValueAtTime(74,t)
+    osc.frequency.exponentialRampToValueAtTime(45,t+.018)
+    g.gain.linearRampToValueAtTime(.83,t+.006)
+    g.gain.exponentialRampToValueAtTime(.001,t+.152)
+    osc.connect(g);osc.start();osc.stop(t+.16)
+  }
+  results(open){
+    if(!this.ac)return
+    const now=this.ac.currentTime
+    this.engine.gain.setTargetAtTime(open?0:.81,now,.075)
+    if(open){
+      this.singGain.gain.setTargetAtTime(0,now,.03)
+      this.railGain.gain.setTargetAtTime(0,now,.03)
+      this.arcActive=false
+      this.arcGain.gain.setTargetAtTime(0,now,.03)
+    }
+  }
+  latch(){
+    const ac=this.ac
+    if(!ac)return
+    const now=ac.currentTime,tone=ac.createOscillator(),gain=bus(ac,this.fx,0)
+    tone.type='square'
+    tone.frequency.setValueAtTime(1720,now)
+    tone.frequency.exponentialRampToValueAtTime(135,now+.085)
+    gain.gain.setValueAtTime(.2,now)
+    gain.gain.exponentialRampToValueAtTime(.001,now+.09)
+    tone.connect(gain);tone.start();tone.stop(now+.1)
+  }
   takedown(){
     const ac=this.ac
     if(!ac||this.asleep||this.pause||this.prefs.muted||!this.prefs.sfx||ac.state!=='running')return
@@ -427,6 +479,19 @@ export class AudioDirector{
     this.cues.tailSpeed(this.cutaway?impactRate(s):1)
     this.motor?.port.postMessage(packet)
     this.simple?.set(packet)
+    const now=this.ac.currentTime,front=s.frontSlip||0
+    const load=Math.min(1,Math.abs(front)/.14)
+    this.sing.frequency.setTargetAtTime(128+load*270,now,.03)
+    this.singPan.pan.setTargetAtTime(Math.max(-1,Math.min(1,front*9)),now,.045)
+    this.singGain.gain.setTargetAtTime(s.finished||s.vel<6?0:load*load*.074,now,.025)
+    this.railPan.pan.setTargetAtTime(s.railSide||0,now,.012)
+    this.railGain.gain.setTargetAtTime(!s.finished&&s.time<s.railUntil?(s.scrape||0)*.48:0,now,.018)
+    const c=s.race?.combat,active=!s.finished&&!!(c?.[12]||c?.[33])
+    if(this.arcActive!==active){
+      this.arcActive=active
+      this.arcGain.gain.setTargetAtTime(active?.084:0,this.ac.currentTime,.025)
+    }
+    if(active)this.arcTone.frequency.setTargetAtTime(94+Math.random()*65,this.ac.currentTime,.012)
     this.room.update(state,this.ac.currentTime)
     this.cues.positionBell(s)
     if(this.cues.flock)this.cues.locate(this.cues.flock,s)
